@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { assertPublishedIdsAppendOnly, compileRegistry } from "./compile-registry.mjs";
-import { planReleaseRefresh } from "./refresh-releases.mjs";
-import { sha256Hex } from "./registry-lib.mjs";
+import { applyReleaseRefresh, planReleaseRefresh } from "./refresh-releases.mjs";
+import { scanPluginScript, scanPluginStyles, sha256Hex } from "./registry-lib.mjs";
 import { signRegistryBytes } from "./sign-registry.mjs";
 import { verifySubmission } from "./verify-plugin.mjs";
 
-process.env.EDGEEVER_PLUGIN_API = new URL("../vendor/edgeever/packages/plugin-api/src/index.ts", import.meta.url).href;
+process.env.EDGEEVER_PLUGIN_API ??= new URL("../vendor/edgeever/packages/plugin-api/src/index.ts", import.meta.url).href;
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const TAG = "v1.2.0";
@@ -135,6 +135,32 @@ describe("verify-plugin", () => {
     expect(result.warnings.join(" ")).toContain("static scan eval");
   });
 
+  test("detects expanded JS and CSS static scan signals", () => {
+    const jsWarnings = scanPluginScript([
+      "const a = (0, eval)('1');",
+      "const b = new XMLHttpRequest();",
+      "const c = document.cookie;",
+      "el.innerHTML = userInput;",
+      "const _0x1a2b = 1, _0x1a2c = 2, _0x1a2d = 3, _0x1a2e = 4, _0x1a2f = 5;",
+    ].join("\n")).map((w) => w.id);
+    expect(jsWarnings).toEqual(expect.arrayContaining([
+      "indirect-eval",
+      "raw-network",
+      "host-storage-cookie",
+      "dom-html-injection",
+      "obfuscation-signature",
+    ]));
+
+    const cssWarnings = scanPluginStyles([
+      "@import url('https://evil.example/a.css');",
+      ".x { background: url(https://tracker.example/p.png); }",
+    ].join("\n")).map((w) => w.id);
+    expect(cssWarnings).toEqual(expect.arrayContaining([
+      "css-remote-import",
+      "css-external-url",
+    ]));
+  });
+
   test("does not contact upstream for a revoked plugin", async () => {
     let called = false;
     const result = await verifySubmission({
@@ -247,6 +273,79 @@ describe("refresh-releases", () => {
     expect(plan.eligibleForAutoMerge).toBe(false);
     expect(update.next.admitted).toEqual(current.submission.admitted);
     expect(update.errors.join(" ")).toContain("exceed the admitted snapshot");
+  });
+
+  test("holds updates for review when static scan flags warnings", async () => {
+    const current = createFixture();
+    const nextManifest = manifestFor({ version: "1.3.0" });
+    const nextText = `${JSON.stringify(nextManifest)}\n`;
+    const nextMain = "export const run = () => document.cookie\n";
+    const request = async (url, init) => {
+      if (url.endsWith("/releases/latest")) return jsonResponse({ tag_name: "v1.3.0" });
+      if (url.includes("/git/ref/tags/v1.3.0")) return jsonResponse({ object: { type: "commit", sha: COMMIT } });
+      if (url.endsWith("/manifest.json")) return textResponse(nextText);
+      if (url.endsWith("/main.js")) return textResponse(nextMain);
+      return routeGithub(current)(url, init);
+    };
+    const plan = await planReleaseRefresh([current.submission], { request, token: "" });
+    const update = plan.updates[0];
+    expect(update.action).toBe("review");
+    expect(update.reviewReasons).toContain("static scan warnings");
+    expect(update.warnings.join(" ")).toContain("host-storage-cookie");
+    expect(plan.hasAutoUpdates).toBe(false);
+    expect(plan.hasReviewUpdates).toBe(true);
+    expect(plan.eligibleForAutoMerge).toBe(false);
+  });
+
+  test("splits low-risk local updates from network-permission review updates", async () => {
+    const nextCommit = "fedcba9876543210fedcba9876543210fedcba98";
+    const localFixture = createFixture({
+      manifest: manifestFor({ id: "com.example.local", name: "Local", permissions: ["notes:read"], networkHosts: [] }),
+    });
+    const localSub = { ...localFixture.submission, repositoryUrl: "https://github.com/example/local" };
+    const netFixture = createFixture({
+      manifest: manifestFor({ id: "com.example.net", name: "Net", permissions: ["notes:read", "network"], networkHosts: [] }),
+    });
+    const netSub = { ...netFixture.submission, repositoryUrl: "https://github.com/example/net" };
+
+    const nextLocalManifest = `${JSON.stringify(manifestFor({ id: "com.example.local", name: "Local", version: "1.3.0", permissions: ["notes:read"], networkHosts: [] }))}\n`;
+    const nextNetManifest = `${JSON.stringify(manifestFor({ id: "com.example.net", name: "Net", version: "1.3.0", permissions: ["notes:read", "network"], networkHosts: [] }))}\n`;
+
+    const request = async (url) => {
+      const parsed = new URL(url);
+      const isLocal = parsed.pathname.includes("/example/local");
+      if (parsed.hostname === "api.github.com" && (parsed.pathname === "/repos/example/local" || parsed.pathname === "/repos/example/net")) {
+        return jsonResponse({ private: false });
+      }
+      if (parsed.pathname.endsWith("/releases/latest")) return jsonResponse({ tag_name: "v1.3.0" });
+      if (parsed.pathname.endsWith("/git/ref/tags/v1.3.0")) return jsonResponse({ object: { type: "commit", sha: nextCommit } });
+      if (parsed.pathname.endsWith("/license")) return jsonResponse({ license: { spdx_id: "MIT" } });
+      if (parsed.pathname.endsWith(`/git/trees/${nextCommit}`)) {
+        return jsonResponse({ tree: [{ path: "README.md" }, { path: "src/index.ts" }] });
+      }
+      if (url.endsWith("/manifest.json")) return textResponse(isLocal ? nextLocalManifest : nextNetManifest);
+      if (url.endsWith("/main.js")) return textResponse("export const ok = true;\n");
+      if (url.endsWith("/styles.css")) return textResponse("", 404);
+      return textResponse("missing", 404);
+    };
+
+    const plan = await planReleaseRefresh([localSub, netSub], { request, token: "" });
+    expect(plan.hasAutoUpdates).toBe(true);
+    expect(plan.hasReviewUpdates).toBe(true);
+    expect(plan.eligibleForAutoMerge).toBe(false);
+
+    const localUpdate = plan.updates.find((item) => item.id === "com.example.local");
+    const netUpdate = plan.updates.find((item) => item.id === "com.example.net");
+    expect(localUpdate.action).toBe("auto");
+    expect(netUpdate.action).toBe("review");
+    expect(netUpdate.reviewReasons).toContain("network permission requires diff review");
+    expect(netUpdate.compareUrl).toBe(`https://github.com/example/net/compare/${COMMIT}...${nextCommit}`);
+
+    const dir = mkdtempSync(join(tmpdir(), "edgeever-refresh-split-"));
+    const autoWritten = applyReleaseRefresh(dir, plan, { action: "auto" });
+    expect(autoWritten).toEqual([join(dir, "com.example.local.json")]);
+    const reviewWritten = applyReleaseRefresh(dir, plan, { action: "review" });
+    expect(reviewWritten).toEqual([join(dir, "com.example.net.json")]);
   });
 });
 

@@ -31,37 +31,85 @@ jobs:
       - name: Plan release updates
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bun scripts/refresh-releases.mjs --write --plan dist/refresh-plan.json
+        run: |
+          mkdir -p dist
+          bun scripts/refresh-releases.mjs --plan dist/refresh-plan.json
 
-      - name: Open a pull request
+      - name: Open and auto-merge low-risk updates
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if git diff --quiet -- plugins; then
-            echo "No release pins changed."
+          has_auto="$(bun -e 'const plan = await Bun.file("dist/refresh-plan.json").json(); process.stdout.write(plan.hasAutoUpdates ? "yes" : "no")')"
+          if [[ "$has_auto" != "yes" ]]; then
+            echo "No low-risk auto-mergeable updates."
             exit 0
           fi
-          branch="community-refresh/$(date -u +%Y%m%d%H%M%S)"
+          bun scripts/refresh-releases.mjs --write --action auto --plan dist/refresh-auto-plan.json
+          if git diff --quiet -- plugins; then
+            echo "No low-risk release pins changed."
+            exit 0
+          fi
+          branch="community-refresh/auto-$(date -u +%Y%m%d%H%M%S)"
           git config user.name "edgeever-plugins"
           git config user.email "plugins@users.noreply.github.com"
           git checkout -b "$branch"
           git add plugins
-          git commit -m "Update community plugin release pins"
+          git commit -m "Update low-risk community plugin release pins"
           git push --set-upstream origin "$branch"
           body="$(mktemp)"
           cat > "$body" <<'EOF'
-          This pull request updates release tags, commit SHAs, and checksums for community plugins that published a newer release.
+          This pull request updates release tags, commit SHAs, and checksums for low-risk community plugin or theme releases (no `network` permission, zero static security scan warnings, and unchanged identity/admitted snapshot).
 
-          The bot does not change `admitted`, the license, the repository, or `apiVersion`. Auto-merge happens only when every updated plugin still passes the mechanical checks. A license, ownership, apiVersion, or permission change stays for a human.
+          The bot never edits `admitted`.
           EOF
           printf '\n```json\n' >> "$body"
-          cat dist/refresh-plan.json >> "$body"
-          printf '\n```\n' >> "$body"
-          url="$(gh pr create --title "Update community plugin release pins" --body-file "$body")"
-          eligible="$(bun -e 'const plan = await Bun.file("dist/refresh-plan.json").json(); process.stdout.write(plan.eligibleForAutoMerge ? "yes" : "no")')"
-          if [[ "$eligible" == "yes" ]]; then
-            gh pr merge --squash "$url"
-          else
-            echo "Leaving the pull request for human review."
+          bun -e '
+            const plan = await Bun.file("dist/refresh-auto-plan.json").json();
+            const filtered = { ...plan, updates: plan.updates.filter((item) => item.action === "auto") };
+            process.stdout.write(`${JSON.stringify(filtered, null, 2)}\n`);
+          ' >> "$body"
+          printf '```\n' >> "$body"
+          url="$(gh pr create --title "Update low-risk community plugin release pins" --body-file "$body")"
+          gh pr merge --squash "$url"
+          git fetch origin main
+          git checkout -B main origin/main
+
+      - name: Open review PR for high-risk or flagged updates
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          has_review="$(bun -e 'const plan = await Bun.file("dist/refresh-plan.json").json(); process.stdout.write(plan.hasReviewUpdates ? "yes" : "no")')"
+          if [[ "$has_review" != "yes" ]]; then
+            echo "No updates requiring review."
+            exit 0
           fi
+          bun scripts/refresh-releases.mjs --write --action review --plan dist/refresh-review-plan.json
+          if git diff --quiet -- plugins; then
+            echo "No review-required release pins changed."
+            exit 0
+          fi
+          branch="community-refresh/review-$(date -u +%Y%m%d%H%M%S)"
+          git config user.name "edgeever-plugins"
+          git config user.email "plugins@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add plugins
+          git commit -m "Review community plugin release updates"
+          git push --set-upstream origin "$branch"
+          body="$(mktemp)"
+          cat > "$body" <<'EOF'
+          This pull request contains community plugin release updates that **require security/diff review** before merging (for example: plugins with `network` permission, static security scan warnings, or identity/permission/license changes).
+
+          The bot does not auto-merge this PR and never edits `admitted`. Review the upstream commit comparison links and release assets below before merging.
+          EOF
+          printf '\n```json\n' >> "$body"
+          bun -e '
+            const plan = await Bun.file("dist/refresh-review-plan.json").json();
+            const filtered = { ...plan, updates: plan.updates.filter((item) => item.action === "review") };
+            process.stdout.write(`${JSON.stringify(filtered, null, 2)}\n`);
+          ' >> "$body"
+          printf '```\n' >> "$body"
+          gh pr create --title "Review community plugin release updates" --body-file "$body"

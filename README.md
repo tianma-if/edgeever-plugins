@@ -29,7 +29,10 @@ The mechanical check confirms a public repository, an OSI SPDX license, readable
 
 ## Updates
 
-A scheduled job opens a pull request when an admitted repository publishes a newer release. The bot may change the version, release tag, commit SHA, and checksums. It auto-merges only when the owner, repository, id, license, and API version are unchanged and the new manifest does not add permissions or network hosts beyond `admitted`. The bot never edits `admitted`.
+When an admitted repository publishes a newer release, a scheduled job splits updates by risk tier. The bot may only change the version, release tag, commit SHA, and checksums, and never edits `admitted`:
+
+- **Low-risk auto-merge**: Only when the owner, repository, id, license, and API version are unchanged, the new manifest stays within `admitted`, the plugin does **not** declare the `network` permission, and static security scanning of `main.js` and `styles.css` produces zero warnings.
+- **Manual review PR**: Updates for plugins with `network` permission, any static security scan warning (including obfuscation signals or external CSS URLs), or identity/permission/license/API changes are opened in a separate review PR with upstream commit comparison links and are never auto-merged.
 
 ## Publishing the catalog
 

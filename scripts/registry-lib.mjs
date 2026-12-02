@@ -93,11 +93,50 @@ export const sameIdentity = (previous, submission) => {
 };
 
 export const scanPluginScript = (source) => {
+  const text = String(source);
   const rules = [
     ["eval", /\beval\s*\(/g],
+    ["indirect-eval", /\(\s*0\s*,\s*eval\s*\)|\b(?:window|globalThis|self)\s*\[\s*['"`]eval['"`]\s*\]/g],
     ["function-constructor", /\bnew\s+Function\s*\(/g],
+    ["dynamic-function", /\b(?:window|globalThis|self)\s*\[\s*['"`]Function['"`]\s*\]|\bconstructor\s*\.\s*constructor\s*\(/g],
     ["remote-import", /\bimport\s*\(\s*['"]https?:/g],
     ["script-element", /createElement\s*\(\s*['"]script['"]\s*\)/g],
+    ["iframe-element", /createElement\s*\(\s*['"]iframe['"]\s*\)/g],
+    ["raw-network", /\b(?:XMLHttpRequest|WebSocket|EventSource)\b|\bnavigator\s*\.\s*sendBeacon\s*\(|\b(?:window|globalThis|self)\s*\.\s*fetch\s*\(/g],
+    ["host-storage-cookie", /\bdocument\s*\.\s*cookie\b|\b(?:window|globalThis|self)\s*\.\s*(?:localStorage|sessionStorage)\b|\b(?:localStorage|sessionStorage)\s*\./g],
+    ["dom-html-injection", /\bdocument\s*\.\s*write\s*\(|\.\s*(?:innerHTML|outerHTML|srcdoc)\s*=|\.\s*insertAdjacentHTML\s*\(/g],
+    ["window-open", /\bwindow\s*\.\s*open\s*\(/g],
+  ];
+  const warnings = [];
+  const lines = text.split(/\r?\n/);
+  for (const [id, pattern] of rules) {
+    lines.forEach((line, index) => {
+      if (pattern.test(line)) warnings.push({ id, line: index + 1, text: line.trim().slice(0, 180) });
+      pattern.lastIndex = 0;
+    });
+  }
+  const obfuscatedIds = text.match(/\b_0x[0-9a-f]{4,}\b/gi) ?? [];
+  if (obfuscatedIds.length >= 5) {
+    warnings.push({
+      id: "obfuscation-signature",
+      line: 1,
+      text: `Detected ${obfuscatedIds.length} hex-prefixed _0x identifiers.`,
+    });
+  }
+  if (/(?:\\x[0-9a-f]{2}){12,}/i.test(text)) {
+    warnings.push({
+      id: "hex-escape-obfuscation",
+      line: 1,
+      text: "Detected long \\xNN hex-escaped string sequence.",
+    });
+  }
+  return warnings;
+};
+
+export const scanPluginStyles = (source) => {
+  const rules = [
+    ["css-external-url", /url\(\s*['"]?\s*(?:https?:|\/\/)/gi],
+    ["css-remote-import", /@import\s+(?:url\(\s*)?['"]?\s*(?:https?:|\/\/)/gi],
   ];
   const warnings = [];
   const lines = String(source).split(/\r?\n/);

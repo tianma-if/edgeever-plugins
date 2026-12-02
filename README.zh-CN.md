@@ -29,7 +29,10 @@ EdgeEver 官方插件仍在 [tianma-if/edgeever](https://github.com/tianma-if/ed
 
 ## 更新
 
-定时任务发现已收录仓库发布了更高版本后，会开一个 Pull Request。机器人只能修改版本、Release 标签、Commit SHA 和校验和。只有仓库所有者和仓库名、插件 ID、许可证、API 版本都没变，且新 Manifest 的权限和 `networkHosts` 没有超出 `admitted` 时才自动合并。机器人不会修改 `admitted`。
+定时任务发现已收录仓库发布了更高版本后，按风险分级处理，机器人只能修改版本、Release 标签、Commit SHA 和校验和，且不会修改 `admitted`：
+
+- **低风险自动合并**：仅当仓库所有者和仓库名、插件 ID、许可证、API 版本都没变，新 Manifest 权限与 `networkHosts` 没有超出 `admitted`，**插件未声明 `network` 权限**，且 `main.js` / `styles.css` 静态安全扫描为 0 告警时，才由机器人单独开 PR 并自动合并。
+- **高风险或触发告警转人工审阅**：包含 `network` 权限的插件、命中任何静态安全扫描告警（含混淆特征或 CSS 外链），或发生权限/协议/归属/API 变更的更新，会进入独立的待审 PR（附源仓库 commit 对比链接），不自动合并。
 
 ## 发布目录
 

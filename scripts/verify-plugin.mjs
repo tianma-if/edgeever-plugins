@@ -15,6 +15,7 @@ import {
   sameIdentity,
   sameStringSet,
   scanPluginScript,
+  scanPluginStyles,
   sha256Hex,
 } from "./registry-lib.mjs";
 
@@ -264,6 +265,9 @@ export const verifySubmission = async (submission, {
     if (candidate.mainAsset) {
       warnings.push(...scanPluginScript(candidate.mainAsset.text).map((warning) => `static scan ${warning.id} at line ${warning.line}`));
     }
+  }
+  if (candidate.stylesAsset) {
+    warnings.push(...scanPluginStyles(candidate.stylesAsset.text).map((warning) => `static scan ${warning.id} at line ${warning.line}`));
   }
 
   if (requireSubmissionAuth && !admittedUnchanged) {

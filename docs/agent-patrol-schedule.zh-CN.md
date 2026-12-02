@@ -1,0 +1,26 @@
+# EdgeEver 社区插件巡检触发入口与排程
+
+巡检规则全部维护在仓库文档中，不绑定具体 Agent 客户端或调度工具（任意支持定时的 Agent、自动化或 cron + CLI 均可触发并无缝交接）。
+
+- **共享状态与隔离**：状态与独占锁共用 `${XDG_CACHE_HOME:-~/.cache}/agent-patrol/tianma-if-edgeever-plugins/`（不可写时回退 `${TMPDIR:-/tmp}/agent-patrol/tianma-if-edgeever-plugins/`），不修改本仓库主工作区，见 [AGENTS.md](../AGENTS.md#巡检共用约定)。
+- **薄入口原则**：调度器中只填写下方标准入口提示词（声明读取的规则文档与本轮授权边界），不在调度器里重复维护核查细则，避免与仓库文档脱节。
+
+## 标准入口提示词
+
+### 社区插件 Issue 巡检
+
+```text
+在 /Users/tianma/Developer/Projects/edgeever-plugins 对 GitHub 仓库 tianma-if/edgeever-plugins 执行社区插件 Issue 定时巡检。
+先读取仓库根目录 AGENTS.md 和 docs/agent-issue-patrol.zh-CN.md，并严格按其中规则执行（含独占锁与状态交接；文件缺失或无法读取时报告，不凭记忆写入）。
+本轮常规写入授权：允许发表 Issue 评论（中文插件作用归纳与核查摘要、按作者语言补充问题反馈或提 PR 指引）、维护 ready-to-list 标签。
+禁止操作：不得修改本仓库主工作区文件、不得提交或推送代码、不得执行待审插件代码、不得关闭 Issue 或合并 PR。
+在本聊天中文简短汇报；GitHub 沟通语言按文档执行。
+```
+
+## 参考排程（北京时间 Asia/Shanghai）
+
+| 巡检 | 建议频率 | 规则文档 |
+| --- | --- | --- |
+| 社区插件 Issue 巡检 | 每天 08:00、13:00、18:00 | [Issue 巡检细则](agent-issue-patrol.zh-CN.md) |
+
+实际触发时间与承载工具由维护者在外部调度器中自行配置。
