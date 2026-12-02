@@ -75,3 +75,28 @@ jobs:
               --notes "$notes" \
               --latest=false
           fi
+
+      - name: Sync signed registry to Cloudflare R2
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET || 'edgeever-plugins-registry' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_ACCOUNT_ID}" || -z "${CLOUDFLARE_API_TOKEN}" ]]; then
+            echo "CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is not set; skipping R2 sync."
+            exit 0
+          fi
+          base="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/r2/buckets/${CLOUDFLARE_R2_BUCKET}/objects"
+          curl --fail-with-body -sS -X PUT "${base}/community-registry.json" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -H "Cache-Control: public, max-age=60" \
+            --data-binary @dist/community-registry.json
+          echo ""
+          curl --fail-with-body -sS -X PUT "${base}/community-registry.json.sig" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: text/plain; charset=utf-8" \
+            -H "Cache-Control: public, max-age=60" \
+            --data-binary @dist/community-registry.json.sig
+          echo ""
