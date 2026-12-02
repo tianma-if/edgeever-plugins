@@ -7,6 +7,7 @@
     "compile": "bun scripts/compile-registry.mjs",
     "sign": "bun scripts/sign-registry.mjs",
     "refresh": "bun scripts/refresh-releases.mjs",
+    "stats": "bun scripts/collect-stats.mjs",
     "test": "bun test"
   },
   "dependencies": {

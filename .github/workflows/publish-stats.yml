@@ -1,0 +1,69 @@
+name: Publish stats
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - "plugins/**"
+      - "scripts/collect-stats.mjs"
+      - ".github/workflows/publish-stats.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-stats:
+    if: github.repository == 'tianma-if/edgeever-plugins'
+    name: Collect and publish plugin stats
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Collect plugin stats
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bun scripts/collect-stats.mjs \
+            --previous "https://plugins.edgeever.org/plugin-stats.json" \
+            --out dist/plugin-stats.json \
+            --updated-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+      - name: Upload stats to release mirror
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view community-registry >/dev/null 2>&1; then
+            gh release upload community-registry dist/plugin-stats.json --clobber
+          else
+            echo "community-registry release does not exist yet; skipping release upload."
+          fi
+
+      - name: Sync plugin stats to Cloudflare R2
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET || 'edgeever-plugins-registry' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_ACCOUNT_ID}" || -z "${CLOUDFLARE_API_TOKEN}" ]]; then
+            echo "CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is not set; skipping R2 sync."
+            exit 0
+          fi
+          base="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/r2/buckets/${CLOUDFLARE_R2_BUCKET}/objects"
+          curl --fail-with-body -sS -X PUT "${base}/plugin-stats.json" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -H "Cache-Control: public, max-age=300" \
+            --data-binary @dist/plugin-stats.json
+          echo ""
