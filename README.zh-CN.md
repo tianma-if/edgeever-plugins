@@ -38,7 +38,7 @@ EdgeEver 官方插件仍在 [tianma-if/edgeever](https://github.com/tianma-if/ed
 
 `tianma-if/edgeever-plugins` 的 `main` 每次推送后，发布流程生成 `community-registry.json` 和 `community-registry.json.sig`，并上传到名为 `community-registry` 的 GitHub Release。Ed25519 私钥只放在 Actions secret `EDGE_EVER_COMMUNITY_REGISTRY_SIGNING_KEY`，不进入本仓库。对应的公钥内置在 EdgeEver 客户端中（`vkaOJCCApTIzFvkDRGguUW+hg7tK7oF9WsWoNfUbB8g=`）。
 
-这个 Release 是产物。配置了 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN` secret 时，发布流程还会自动把这两个文件同步到 Cloudflare R2（`edgeever-plugins-registry`），以 `Cache-Control: public, max-age=60` 对外提供（官方托管地址：`https://plugins.edgeever.org/community-registry.json`）。签名地址是目录地址加上 `.sig`。将 EdgeEver 实例环境变量 `EDGE_EVER_COMMUNITY_REGISTRY_URL` 指向该 HTTPS 地址即可启用社区插件市场；不设置该变量时，市场只显示内置官方插件。
+这个 Release 是产物。配置了 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN` secret 时，发布流程还会自动把这两个文件同步到 Cloudflare R2（`edgeever-plugins-registry`），以 `Cache-Control: public, max-age=60` 对外提供（官方托管地址：`https://plugins.edgeever.org/community-registry.json`）。签名地址是目录地址加上 `.sig`。EdgeEver 实例默认启用该官方社区目录；如需使用自建镜像或关闭社区市场，可通过环境变量 `EDGE_EVER_COMMUNITY_REGISTRY_URL` 覆写为自定义 HTTPS 地址或设为 `off` / `disabled`。
 
 ## 列表示例
 

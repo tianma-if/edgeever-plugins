@@ -38,7 +38,7 @@ When an admitted repository publishes a newer release, a scheduled job splits up
 
 On each push to `main` of `tianma-if/edgeever-plugins`, the publish workflow writes `community-registry.json` and `community-registry.json.sig`, then uploads both to the `community-registry` GitHub release. The private Ed25519 key is the Actions secret `EDGE_EVER_COMMUNITY_REGISTRY_SIGNING_KEY`. It is not stored in this repository. The matching public key is embedded in the EdgeEver client (`vkaOJCCApTIzFvkDRGguUW+hg7tK7oF9WsWoNfUbB8g=`).
 
-The release is the artifact. When `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets are configured, the publish workflow also syncs both files to Cloudflare R2 (`edgeever-plugins-registry`) with `Cache-Control: public, max-age=60` (official hosted catalog: `https://plugins.edgeever.org/community-registry.json`). The signature URL is the registry URL plus `.sig`. Point the EdgeEver instance setting `EDGE_EVER_COMMUNITY_REGISTRY_URL` at that HTTPS URL to enable the community catalog; leave it unset to show only the built-in official plugins.
+The release is the artifact. When `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets are configured, the publish workflow also syncs both files to Cloudflare R2 (`edgeever-plugins-registry`) with `Cache-Control: public, max-age=60` (official hosted catalog: `https://plugins.edgeever.org/community-registry.json`). The signature URL is the registry URL plus `.sig`. EdgeEver instances use this official catalog by default; override `EDGE_EVER_COMMUNITY_REGISTRY_URL` with another HTTPS URL or set it to `off` / `disabled` to show only built-in official plugins.
 
 ## Example listing
 
