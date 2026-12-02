@@ -1,0 +1,44 @@
+{
+  "id": "io.github.fdkgenie.graph-view",
+  "name": "Graph View",
+  "description": "Visualize internal note links, WikiLinks, backlinks, tags, and attachments as an interactive force-directed Global and Local Graph.",
+  "locales": {
+    "zh-CN": {
+      "name": "关系图谱",
+      "description": "以交互式力导向图谱可视化笔记链接、反向链接、标签与附件网络，支持全局图谱与局部邻域视图。"
+    },
+    "vi": {
+      "name": "Biểu đồ liên kết",
+      "description": "Trực quan hóa mạng lưới liên kết ghi chú, thẻ và tệp đính kèm với biểu đồ toàn cục và cục bộ."
+    }
+  },
+  "author": "fdkgenie",
+  "category": "Visualization",
+  "repositoryUrl": "https://github.com/fdkgenie/edgeever-plugin-graph-view",
+  "licenseSpdx": "MIT",
+  "sourceRevision": "cd04db729c7fe6ccbb873fa0dbff65f8c2b1a7de",
+  "releaseTag": "v1.0.0",
+  "apiVersion": "2",
+  "verification": {
+    "version": "1.0.0",
+    "checksums": {
+      "manifestJson": "aa99f316b490c38242096ebfad2485b53297a7fbd0dd339a98eaca262f7b1a3c",
+      "mainJs": "da006f02d93a469350924c225a3bf505dd61a83bd2eddefda5944c41f0ede821",
+      "stylesCss": "60919675aa3911e876968884681dde145f4d2e13e612f8e2bf8fc808b4b5decd"
+    }
+  },
+  "admitted": {
+    "permissions": [
+      "notes:read",
+      "metadata:read",
+      "resources:read",
+      "editor:read",
+      "ui:commands",
+      "ui:navigation",
+      "ui:notices",
+      "ui:panels",
+      "storage"
+    ],
+    "networkHosts": []
+  }
+}

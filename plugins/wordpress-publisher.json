@@ -1,0 +1,39 @@
+{
+  "id": "wordpress-publisher",
+  "name": "WordPress Publisher",
+  "description": "Publish, update, or schedule the current note as a WordPress post, with images uploaded to the Media Library.",
+  "locales": {
+    "zh-CN": {
+      "name": "WordPress 发布",
+      "description": "将当前笔记发布、更新或定时发布为 WordPress 文章，并把图片上传到媒体库。"
+    }
+  },
+  "author": "Dariusz Koryto",
+  "category": "Publishing",
+  "repositoryUrl": "https://github.com/dkoryto/edgeever-wordpress-publisher",
+  "licenseSpdx": "MIT",
+  "sourceRevision": "7be7aeea0359c5b41e09d01dee9d8fec9481bb3d",
+  "releaseTag": "v0.1.8",
+  "apiVersion": "2",
+  "verification": {
+    "version": "0.1.8",
+    "checksums": {
+      "manifestJson": "241bf18839107b551ad6684d36ed1944862c8fb1688c1e18285a89284e1ebb87",
+      "mainJs": "30a2fc3e58ce7aea14c756bc8011ab73433f8f1a6ded82327dcd6fca69266178",
+      "stylesCss": "37c8855e2f03437530021bea0fd78e790c2ab81e62810c1be9358fc2cdff8d44"
+    }
+  },
+  "admitted": {
+    "permissions": [
+      "notes:read",
+      "editor:read",
+      "resources:read",
+      "network",
+      "storage",
+      "ui:commands",
+      "ui:notices",
+      "ui:panels"
+    ],
+    "networkHosts": []
+  }
+}
