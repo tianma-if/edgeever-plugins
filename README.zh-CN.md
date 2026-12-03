@@ -2,50 +2,56 @@
 
 **简体中文** | [English](README.md)
 
-这个仓库收录 EdgeEver 的社区插件。它不托管插件代码。每条记录指向开发者自己的 GitHub Release，签名目录只保存这些文件的校验和。
+本仓库是 EdgeEver 社区插件的上架索引，**不托管插件代码**，只记录开发者的 GitHub Release 地址与文件校验和。
 
-EdgeEver 官方插件仍在 [tianma-if/edgeever](https://github.com/tianma-if/edgeever) 的 `apps/web/public/extensions/registry.json`。不要在这里添加 `org.edgeever.*` 或 `publisher`。
+> - 社区插件**仅通过 Pull Request 上架**（Issue 仅用于反馈问题、安全举报、下架申诉或流程咨询）。
+> - 官方插件维护在 [tianma-if/edgeever](https://github.com/tianma-if/edgeever)（`apps/web/public/extensions/registry.json`），请勿提交 `org.edgeever.*` 或 `publisher` 字段。
 
-## 提交插件
+## 如何上架插件（3 步）
 
-社区插件**仅通过 Pull Request 提交**（请勿通过 Issue 提交插件；Issues 仅用于反馈问题、安全举报、下架申诉或流程咨询）。
+### 1. 准备好公开仓库和 GitHub Release
 
-1. 发布一个公开的 GitHub Release，其中包含 `manifest.json`。插件还要有 `main.js`。主题不需要 `main.js`。如果要钉住可选的 `styles.css`，写入它的校验和。
-2. 生成并校验 `plugins/<id>.json`（文件名必须与插件 ID 一致；也可以在 EdgeEver 设置 → 插件市场中的“提交社区插件”预检后直接跳转 GitHub 新建文件）：
+确认你的 GitHub 仓库满足以下条件：
 
-   ```bash
-   bash scripts/vendor-plugin-api.sh
-   bun install
-   bun run init https://github.com/<owner>/<repo> --category <Category>
-   ```
+- 仓库为 **公开**，包含常见的开源协议（OSI 认可的 SPDX 标识，如 `MIT`、`Apache-2.0`，完整列表见 [`scripts/osi-spdx-ids.json`](scripts/osi-spdx-ids.json)）。
+- 仓库里有 README 或构建说明；如果是插件，还需保留 `main.js` 之外的可读源码。
+- 已发布 GitHub Release，附件包含 `manifest.json`（插件还需 `main.js`；主题不需要 `main.js`；可选附带 `styles.css`）。
 
-   如果手动编写或修改了 `plugins/<id>.json`（字段见下方示例），运行与 CI 相同的本地检查：
+### 2. 提交清单文件 `plugins/<id>.json`
 
-   ```bash
-   bun scripts/verify-plugin.mjs plugins/<id>.json
-   ```
+每个插件在本仓库对应一个同 ID 的 JSON 文件，PR 中**只需新增这一个文件**。任选一种方式：
 
-3. 提交一个只新增该文件的 Pull Request。CI 按文件里的 `repositoryUrl` 重新拉取，不采信 PR 描述里的其他地址。
-4. 提交人必须对源仓库有写权限。CI 用 GitHub API 核对。API 无法确认时，待收录的 Commit 上要有 `.edgeever/marketplace-claim`，内容是该 PR 的完整 URL。
+- **方式一：在 EdgeEver 里一键预检提交（最省事）**
+  1. 打开 EdgeEver **设置 → 插件市场 → 提交社区插件**，填入你的仓库地址，点击 **预检**。
+  2. 预检通过后点击 **前往 GitHub 创建 Pull Request**，系统会自动填好大部分内容。
+  3. 补上草稿里留空的两个字段即可提交 PR：
+     - `licenseSpdx`：开源协议代号，例如 `"MIT"`。
+     - `sourceRevision`：本次 Release 标签对应的完整 **40 位小写 Commit 哈希**。
 
-机械检查确认仓库公开、许可证是 OSI 认可的 SPDX 标识、仓库里有可读源码和构建说明、Release 标签指向不可变 Commit，以及校验和一致。它不证明 `main.js` 由该 Commit 编译而来。对 `eval`、`new Function` 和远程脚本加载的静态扫描只供审核者查看，不单独阻断合并。“已收录”表示这些检查通过，不是安全保证。
+- **方式二：本地命令自动生成（免手填）**
+  ```bash
+  bash scripts/vendor-plugin-api.sh
+  bun install
+  bun run init https://github.com/<owner>/<repo> --category <Category>
+  ```
+  脚本会自动补齐全部字段并校验。若手动编辑过文件，可用 `bun scripts/verify-plugin.mjs plugins/<id>.json` 运行与 CI 相同的检查。
 
-`published-ids.json` 只增不减。下架时把 `status` 改为 `revoked`，并写上 `reason` 和 `revokedAt`。文件保留。删除已发布的插件文件会使发布失败。
+### 3. 等待校验与合并，自动上架
 
-## 更新
+- **自动校验**：提交 PR 后，CI 会根据文件里的 `repositoryUrl`（忽略 PR 描述中的链接）自动检查仓库公开性、协议、源码、标签与 Commit 一致性、文件校验和，以及提交人是否拥有源仓库写权限。
+  - 若 GitHub API 无法确认你的写权限，可在对应 Commit 下添加 `.edgeever/marketplace-claim`，内容写该 PR 的完整链接。
+- **审核并上架**：维护者结合安全扫描与源码审阅后合并 PR；合并到 `main` 后，工作流会自动签名并发布目录，约 1 分钟内你的插件就会出现在 EdgeEver 插件市场。
 
-定时任务发现已收录仓库发布了更高版本后，按风险分级处理，机器人只能修改版本、Release 标签、Commit SHA 和校验和，且不会修改 `admitted`：
+> **说明**：自动检查无法证明 `main.js` 一定由该 Commit 编译而来；静态扫描（`eval`、`new Function`、远程脚本加载等）仅供审核参考。「已收录」表示通过基础检查与审阅，不代表官方安全保证。
 
-- **低风险自动合并**：仅当仓库所有者和仓库名、插件 ID、许可证、API 版本都没变，新 Manifest 权限与 `networkHosts` 没有超出 `admitted`，**插件未声明 `network` 权限**，且 `main.js` / `styles.css` 静态安全扫描为 0 告警时，才由机器人单独开 PR 并自动合并。
-- **高风险或触发告警转人工审阅**：包含 `network` 权限的插件、命中任何静态安全扫描告警（含混淆特征或 CSS 外链），或发生权限/协议/归属/API 变更的更新，会进入独立的待审 PR（附源仓库 commit 对比链接），不自动合并。
+## 上架后的更新与下架
 
-## 发布目录
+- **发布新版本（通常无需再提 PR）**：定时任务会自动发现已收录仓库的新 Release，并只更新版本号、`releaseTag`、`sourceRevision` 和校验和（不会改动 `admitted`）：
+  - **自动合并**：仓库归属、ID、协议、API 版本和权限都未变，**未声明 `network` 权限**，且静态安全扫描 0 告警的常规更新。
+  - **人工审阅**：含 `network` 权限、命中安全扫描告警（含混淆特征或 CSS 外链），或涉及权限/协议/归属/API 变更的更新，会单独开待审 PR（附 Commit 对比链接）由维护者审阅后合并。
+- **下架插件（不要删除文件）**：`published-ids.json` 只增不减，删除已发布文件会导致发布失败。如需下架，保留 `plugins/<id>.json`，把 `status` 改为 `"revoked"` 并填写 `reason` 和 `revokedAt`。
 
-`tianma-if/edgeever-plugins` 的 `main` 每次推送后，发布流程生成 `community-registry.json` 和 `community-registry.json.sig`，并上传到名为 `community-registry` 的 GitHub Release。Ed25519 私钥只放在 Actions secret `EDGE_EVER_COMMUNITY_REGISTRY_SIGNING_KEY`，不进入本仓库。对应的公钥内置在 EdgeEver 客户端中（`vkaOJCCApTIzFvkDRGguUW+hg7tK7oF9WsWoNfUbB8g=`）。
-
-这个 Release 是产物。配置了 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN` secret 时，发布流程还会自动把这两个文件同步到 Cloudflare R2（`edgeever-plugins-registry`），以 `Cache-Control: public, max-age=60` 对外提供（官方托管地址：`https://plugins.edgeever.org/community-registry.json`）。签名地址是目录地址加上 `.sig`。EdgeEver 实例默认启用该官方社区目录；如需使用自建镜像或关闭社区市场，可通过环境变量 `EDGE_EVER_COMMUNITY_REGISTRY_URL` 覆写为自定义 HTTPS 地址或设为 `off` / `disabled`。
-
-## 列表示例
+## `plugins/<id>.json` 示例
 
 ```json
 {
@@ -73,4 +79,10 @@ EdgeEver 官方插件仍在 [tianma-if/edgeever](https://github.com/tianma-if/ed
 }
 ```
 
-主题使用 `themeApiVersion`，不要写 `apiVersion`，也可以不写 `main.js` 校验和。
+主题请用 `themeApiVersion` 替代 `apiVersion`，且不填 `mainJs` 校验和。
+
+## 目录发布与自建配置
+
+- 每次推送到 `main` 会生成 `community-registry.json` 与签名 `community-registry.json.sig`（私钥存在 Actions secret `EDGE_EVER_COMMUNITY_REGISTRY_SIGNING_KEY`，客户端内置对应 Ed25519 公钥 `vkaOJCCApTIzFvkDRGguUW+hg7tK7oF9WsWoNfUbB8g=`），发布到 `community-registry` Release。
+- 配置 `CLOUDFLARE_ACCOUNT_ID` 和 `CLOUDFLARE_API_TOKEN` 后会自动同步至 Cloudflare R2（`edgeever-plugins-registry`，`Cache-Control: public, max-age=60`），官方地址为 `https://plugins.edgeever.org/community-registry.json`（签名在同名 `.sig`）。
+- EdgeEver 默认使用官方目录；如需使用自建镜像或关闭社区市场，设置环境变量 `EDGE_EVER_COMMUNITY_REGISTRY_URL` 为自定义 HTTPS 地址，或设为 `off` / `disabled`。

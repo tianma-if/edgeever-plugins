@@ -2,50 +2,56 @@
 
 [简体中文](README.zh-CN.md) | **English**
 
-This repository lists community plugins for EdgeEver. It does not host plugin code. Each listing points at a developer's GitHub release, and the signed catalog only records the checksums of those release files.
+This repository is the listing index for EdgeEver community plugins. **It does not host plugin code**—each entry only points to a developer's GitHub Release and records its file checksums.
 
-Official EdgeEver plugins stay in [tianma-if/edgeever](https://github.com/tianma-if/edgeever) (`apps/web/public/extensions/registry.json`). Do not add `org.edgeever.*` or `publisher` here.
+> - Submit community plugins **by Pull Request only** (use Issues only for bug reports, security reports, revocations, or process questions).
+> - Official EdgeEver plugins live in [tianma-if/edgeever](https://github.com/tianma-if/edgeever) (`apps/web/public/extensions/registry.json`). Do not add `org.edgeever.*` or `publisher` here.
 
-## Submit a plugin
+## Submit a plugin in 3 steps
 
-Community plugins are submitted **by Pull Request only** (do not open an issue to submit a plugin; use Issues for bug reports, security reports, revocations, or process questions).
+### 1. Prepare a public repo and GitHub Release
 
-1. Publish a public GitHub release that contains `manifest.json` and, for a plugin, `main.js`. A theme does not need `main.js`. Optional `styles.css` is pinned when you include its checksum.
-2. Generate and verify `plugins/<id>.json` (the filename must match the plugin id; you can also run the precheck in EdgeEver Settings → Plugin Marketplace to jump straight to GitHub's new-file PR form):
+Make sure your GitHub repository has:
 
-   ```bash
-   bash scripts/vendor-plugin-api.sh
-   bun install
-   bun run init https://github.com/<owner>/<repo> --category <Category>
-   ```
+- **Public access** and an OSI-approved open-source license (SPDX ID such as `MIT` or `Apache-2.0`; see [`scripts/osi-spdx-ids.json`](scripts/osi-spdx-ids.json)).
+- A README or build guide, plus readable source code alongside `main.js` (for plugins).
+- A published GitHub Release with `manifest.json` attached (plus `main.js` for plugins; themes do not need `main.js`; `styles.css` is optional).
 
-   If you create or edit `plugins/<id>.json` manually (see the example below), run the same check CI runs:
+### 2. Add `plugins/<id>.json` via Pull Request
 
-   ```bash
-   bun scripts/verify-plugin.mjs plugins/<id>.json
-   ```
+Each plugin has one file named after its plugin ID, and your PR should **only add that file**. Pick either way:
 
-3. Open a pull request that only adds that file. CI fetches the `repositoryUrl` in the file. It does not trust the pull request description.
-4. You need write access to the source repository. CI checks that with the GitHub API. If the API cannot see it, put the full pull request URL in `.edgeever/marketplace-claim` on the admitted commit.
+- **Option 1: Use EdgeEver's in-app Precheck (easiest)**
+  1. Go to EdgeEver **Settings → Plugin Marketplace → Submit community plugin**, paste your repo URL, and click **Precheck**.
+  2. Click **Open Pull Request on GitHub** to open a pre-filled file form.
+  3. Fill in the two remaining placeholders and open the PR:
+     - `licenseSpdx`: Your license's SPDX ID (e.g., `"MIT"`).
+     - `sourceRevision`: The full **40-character lowercase commit SHA** that your release tag points to.
 
-The mechanical check confirms a public repository, an OSI SPDX license, readable source and a build note, an immutable release tag, and checksums. It does not prove that `main.js` was built from that commit. A static scan for `eval`, `new Function`, and remote script loads is a review signal. It does not block the merge by itself. “Admitted” means those checks passed. It is not a safety guarantee.
+- **Option 2: Generate locally with the CLI (auto-fills everything)**
+  ```bash
+  bash scripts/vendor-plugin-api.sh
+  bun install
+  bun run init https://github.com/<owner>/<repo> --category <Category>
+  ```
+  If you edit `plugins/<id>.json` by hand, run `bun scripts/verify-plugin.mjs plugins/<id>.json` to run the same checks as CI.
 
-`published-ids.json` only grows. Revoke a plugin by setting `status` to `revoked` and adding `reason` and `revokedAt`. Keep the file. Deleting a published plugin file fails the publish job.
+### 3. Pass checks, get merged, and go live
 
-## Updates
+- **Automated checks**: CI fetches `repositoryUrl` from your JSON file (ignoring links in the PR description) to verify public visibility, license, source code, tag-to-commit match, checksums, and your write access to the source repo.
+  - If the GitHub API cannot confirm your write access, add `.edgeever/marketplace-claim` containing the full PR URL on the `sourceRevision` commit.
+- **Review & publish**: Once a maintainer reviews and merges your PR into `main`, the workflow automatically signs and publishes the catalog. Your plugin appears in EdgeEver's Plugin Marketplace within about a minute.
 
-When an admitted repository publishes a newer release, a scheduled job splits updates by risk tier. The bot may only change the version, release tag, commit SHA, and checksums, and never edits `admitted`:
+> **Note**: Automated checks do not prove `main.js` was compiled from `sourceRevision`, and static scan findings (`eval`, `new Function`, remote scripts, etc.) are review signals rather than automatic merge blockers. "Admitted" means the checks and review passed—not a safety guarantee.
 
-- **Low-risk auto-merge**: Only when the owner, repository, id, license, and API version are unchanged, the new manifest stays within `admitted`, the plugin does **not** declare the `network` permission, and static security scanning of `main.js` and `styles.css` produces zero warnings.
-- **Manual review PR**: Updates for plugins with `network` permission, any static security scan warning (including obfuscation signals or external CSS URLs), or identity/permission/license/API changes are opened in a separate review PR with upstream commit comparison links and are never auto-merged.
+## Updates and revocations
 
-## Publishing the catalog
+- **Releasing new versions (usually no PR needed)**: A scheduled job detects new releases and only updates version, `releaseTag`, `sourceRevision`, and checksums (never `admitted`):
+  - **Auto-merged**: Routine updates with unchanged repo identity, ID, license, API version, and permissions, **no `network` permission**, and zero static security warnings.
+  - **Manual review**: Updates with `network` permission, any static scan warning (including obfuscation signals or external CSS URLs), or identity/permission/license/API changes open a review PR with commit diffs for a maintainer to merge.
+- **Revoking a plugin (never delete the file)**: `published-ids.json` is append-only; deleting a published file breaks publishing. Keep `plugins/<id>.json`, set `status` to `"revoked"`, and add `reason` and `revokedAt`.
 
-On each push to `main` of `tianma-if/edgeever-plugins`, the publish workflow writes `community-registry.json` and `community-registry.json.sig`, then uploads both to the `community-registry` GitHub release. The private Ed25519 key is the Actions secret `EDGE_EVER_COMMUNITY_REGISTRY_SIGNING_KEY`. It is not stored in this repository. The matching public key is embedded in the EdgeEver client (`vkaOJCCApTIzFvkDRGguUW+hg7tK7oF9WsWoNfUbB8g=`).
-
-The release is the artifact. When `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets are configured, the publish workflow also syncs both files to Cloudflare R2 (`edgeever-plugins-registry`) with `Cache-Control: public, max-age=60` (official hosted catalog: `https://plugins.edgeever.org/community-registry.json`). The signature URL is the registry URL plus `.sig`. EdgeEver instances use this official catalog by default; override `EDGE_EVER_COMMUNITY_REGISTRY_URL` with another HTTPS URL or set it to `off` / `disabled` to show only built-in official plugins.
-
-## Example listing
+## Example `plugins/<id>.json`
 
 ```json
 {
@@ -73,4 +79,10 @@ The release is the artifact. When `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TO
 }
 ```
 
-Use `themeApiVersion` instead of `apiVersion` for a theme, and omit the `main.js` checksum.
+For themes, use `themeApiVersion` instead of `apiVersion` and omit `mainJs` from `checksums`.
+
+## Publishing & self-hosting
+
+- Every push to `main` builds `community-registry.json` and `community-registry.json.sig` (signed with Actions secret `EDGE_EVER_COMMUNITY_REGISTRY_SIGNING_KEY`; matching Ed25519 public key in EdgeEver: `vkaOJCCApTIzFvkDRGguUW+hg7tK7oF9WsWoNfUbB8g=`) and uploads them to the `community-registry` GitHub Release.
+- When `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are configured, both files also sync to Cloudflare R2 (`edgeever-plugins-registry`, `Cache-Control: public, max-age=60`), served at `https://plugins.edgeever.org/community-registry.json` (signature at `.sig`).
+- EdgeEver uses this official catalog by default. Set `EDGE_EVER_COMMUNITY_REGISTRY_URL` to another HTTPS URL to self-host, or `off` / `disabled` to disable community plugins.
