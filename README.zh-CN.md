@@ -23,8 +23,8 @@
 
 - **方式一：在 EdgeEver 里一键预检提交（最省事）**
   1. 打开 EdgeEver **设置 → 插件市场 → 提交社区插件**，填入你的仓库地址，点击 **预检**。
-  2. 预检通过后点击 **前往 GitHub 创建 Pull Request**，系统会自动填好大部分内容。
-  3. 补上草稿里留空的两个字段即可提交 PR：
+  2. 预检通过后点击 **前往 GitHub 创建 Pull Request**，系统会自动填好 `plugins/<id>.json`（含校验和、`licenseSpdx` 与 `sourceRevision`）。
+  3. 确认草稿无误即可提交 PR；若某项未能自动识别（如未放置标准开源协议文件），按提示补全占位符后提交即可：
      - `licenseSpdx`：开源协议代号，例如 `"MIT"`。
      - `sourceRevision`：本次 Release 标签对应的完整 **40 位小写 Commit 哈希**。
 

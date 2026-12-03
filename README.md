@@ -23,8 +23,8 @@ Each plugin has one file named after its plugin ID, and your PR should **only ad
 
 - **Option 1: Use EdgeEver's in-app Precheck (easiest)**
   1. Go to EdgeEver **Settings → Plugin Marketplace → Submit community plugin**, paste your repo URL, and click **Precheck**.
-  2. Click **Open Pull Request on GitHub** to open a pre-filled file form.
-  3. Fill in the two remaining placeholders and open the PR:
+  2. Click **Open Pull Request on GitHub** to open a pre-filled `plugins/<id>.json` draft (including checksums, `licenseSpdx`, and `sourceRevision`).
+  3. Review and open the PR. If either field could not be auto-detected, replace its placeholder before submitting:
      - `licenseSpdx`: Your license's SPDX ID (e.g., `"MIT"`).
      - `sourceRevision`: The full **40-character lowercase commit SHA** that your release tag points to.
 
