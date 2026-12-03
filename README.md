@@ -8,20 +8,25 @@ Official EdgeEver plugins stay in [tianma-if/edgeever](https://github.com/tianma
 
 ## Submit a plugin
 
-Before the in-app wizard is available, submission is a pull request.
+Community plugins are submitted **by Pull Request only** (do not open an issue to submit a plugin; use Issues for bug reports, security reports, revocations, or process questions).
 
 1. Publish a public GitHub release that contains `manifest.json` and, for a plugin, `main.js`. A theme does not need `main.js`. Optional `styles.css` is pinned when you include its checksum.
-2. Add `plugins/<id>.json`. The filename is the plugin id. Use the example at the bottom of this file.
-3. Run the same check CI runs:
+2. Generate and verify `plugins/<id>.json` (the filename must match the plugin id; you can also run the precheck in EdgeEver Settings → Plugin Marketplace to jump straight to GitHub's new-file PR form):
 
    ```bash
    bash scripts/vendor-plugin-api.sh
    bun install
+   bun run init https://github.com/<owner>/<repo> --category <Category>
+   ```
+
+   If you create or edit `plugins/<id>.json` manually (see the example below), run the same check CI runs:
+
+   ```bash
    bun scripts/verify-plugin.mjs plugins/<id>.json
    ```
 
-4. Open a pull request that only adds that file. CI fetches the `repositoryUrl` in the file. It does not trust the pull request description.
-5. You need write access to the source repository. CI checks that with the GitHub API. If the API cannot see it, put the full pull request URL in `.edgeever/marketplace-claim` on the admitted commit.
+3. Open a pull request that only adds that file. CI fetches the `repositoryUrl` in the file. It does not trust the pull request description.
+4. You need write access to the source repository. CI checks that with the GitHub API. If the API cannot see it, put the full pull request URL in `.edgeever/marketplace-claim` on the admitted commit.
 
 The mechanical check confirms a public repository, an OSI SPDX license, readable source and a build note, an immutable release tag, and checksums. It does not prove that `main.js` was built from that commit. A static scan for `eval`, `new Function`, and remote script loads is a review signal. It does not block the merge by itself. “Admitted” means those checks passed. It is not a safety guarantee.
 

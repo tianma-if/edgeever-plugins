@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { assertPublishedIdsAppendOnly, compileRegistry } from "./compile-registry.mjs";
+import { buildSubmissionDraft } from "./init-plugin.mjs";
 import { applyReleaseRefresh, planReleaseRefresh } from "./refresh-releases.mjs";
 import { scanPluginScript, scanPluginStyles, sha256Hex } from "./registry-lib.mjs";
 import { signRegistryBytes } from "./sign-registry.mjs";
-import { verifySubmission } from "./verify-plugin.mjs";
+import { loadReleaseCandidate, verifySubmission } from "./verify-plugin.mjs";
 
 process.env.EDGEEVER_PLUGIN_API ??= new URL("../vendor/edgeever/packages/plugin-api/src/index.ts", import.meta.url).href;
 
@@ -360,5 +361,83 @@ describe("sign-registry", () => {
     const directory = mkdtempSync(join(tmpdir(), "edgeever-plugins-"));
     writeFileSync(join(directory, "registry.json"), bytes);
     expect(readFileSync(join(directory, "registry.json")).equals(bytes)).toBe(true);
+  });
+});
+
+describe("init-plugin", () => {
+  test("builds a valid plugin submission draft from a release candidate", async () => {
+    const fixture = createFixture({
+      manifest: manifestFor({
+        description: "Imports highlights into notes.",
+        author: "Example",
+        locales: { "zh-CN": { name: "Readwise 同步", description: "把 Readwise 标注导入笔记。" } },
+      }),
+    });
+    const candidate = await loadReleaseCandidate("https://github.com/example/readwise", {
+      request: routeGithub(fixture),
+      token: "",
+    });
+    expect(candidate.ok).toBe(true);
+    const draft = buildSubmissionDraft(candidate, { category: "Import" });
+    expect(draft).toEqual({
+      id: "com.example.readwise",
+      name: "Readwise",
+      description: "Imports highlights into notes.",
+      locales: { "zh-CN": { name: "Readwise 同步", description: "把 Readwise 标注导入笔记。" } },
+      author: "Example",
+      category: "Import",
+      repositoryUrl: "https://github.com/example/readwise",
+      licenseSpdx: "MIT",
+      sourceRevision: COMMIT,
+      releaseTag: TAG,
+      apiVersion: "2",
+      verification: {
+        version: "1.2.0",
+        checksums: {
+          manifestJson: sha256Hex(fixture.assets.manifest),
+          mainJs: sha256Hex(fixture.assets.main),
+        },
+      },
+      admitted: {
+        permissions: ["notes:write"],
+        networkHosts: ["readwise.io"],
+      },
+    });
+    const verification = await verifySubmission(draft, { request: routeGithub(fixture), token: "" });
+    expect(verification.ok).toBe(true);
+  });
+
+  test("builds a theme submission draft without main.js and defaults category to Themes", async () => {
+    const themeManifest = {
+      type: "theme",
+      id: "com.example.paper",
+      name: "Paper",
+      description: "Warm paper theme.",
+      version: "1.0.0",
+      themeApiVersion: "1",
+      modes: ["light"],
+      light: { "color.background": "#faf8f5" },
+    };
+    const manifestText = `${JSON.stringify(themeManifest)}\n`;
+    const manifestBytes = new TextEncoder().encode(manifestText);
+    const fixture = {
+      manifest: themeManifest,
+      manifestText,
+      main: "",
+      assets: { manifest: manifestBytes },
+      license: "Apache-2.0",
+    };
+    const candidate = await loadReleaseCandidate("https://github.com/example/readwise", {
+      request: routeGithub(fixture),
+      token: "",
+    });
+    expect(candidate.ok).toBe(true);
+    const draft = buildSubmissionDraft(candidate);
+    expect(draft.themeApiVersion).toBe("1");
+    expect(draft.apiVersion).toBeUndefined();
+    expect(draft.category).toBe("Themes");
+    expect(draft.author).toBe("example");
+    expect(draft.verification.checksums).toEqual({ manifestJson: sha256Hex(manifestBytes) });
+    expect(draft.admitted).toEqual({ permissions: [], networkHosts: [] });
   });
 });

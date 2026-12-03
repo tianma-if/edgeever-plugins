@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "init": "bun scripts/init-plugin.mjs",
     "verify": "bun scripts/verify-plugin.mjs",
     "compile": "bun scripts/compile-registry.mjs",
     "sign": "bun scripts/sign-registry.mjs",

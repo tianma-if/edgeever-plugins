@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Submit a community plugin / 提交社区插件
+    url: https://github.com/tianma-if/edgeever-plugins#submit-a-plugin
+    about: Community plugins are submitted via Pull Request (add plugins/<id>.json), not Issues. 社区插件仅通过 Pull Request 提交，请勿通过 Issue 上报。
