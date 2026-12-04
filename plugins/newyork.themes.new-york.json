@@ -1,0 +1,22 @@
+{
+  "id": "newyork.themes.new-york",
+  "name": "New York",
+  "description": "Cool grays, blue-gray text, and a steel-blue accent in light mode.",
+  "author": "JeffordCong",
+  "category": "Themes",
+  "repositoryUrl": "https://github.com/JeffordCong/edgeever-theme-new-york",
+  "licenseSpdx": "MIT",
+  "sourceRevision": "0165aa9ed129d87bb1f3b9afcfc035ac88dd773e",
+  "releaseTag": "v1.0.0",
+  "themeApiVersion": "1",
+  "verification": {
+    "version": "1.0.0",
+    "checksums": {
+      "manifestJson": "7754d8faca71d3d112ccd83f42659d44ea3ac81f11f9eac70e51e1ae10b38c15"
+    }
+  },
+  "admitted": {
+    "permissions": [],
+    "networkHosts": []
+  }
+}
