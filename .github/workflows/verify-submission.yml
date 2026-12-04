@@ -1,7 +1,12 @@
 name: Verify submission
 
 on:
-  pull_request:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: verify-submission-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,7 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout
+      # In pull_request_target, default checkout uses the trusted default branch commit.
+      # Never check out or execute untrusted scripts, dependencies, or workflows from the PR head.
+      - name: Checkout trusted base branch
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -26,26 +33,71 @@ jobs:
       - name: Install
         run: bun install
 
-      - name: Fetch the pull request base
-        run: git fetch --no-tags origin "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+      - name: Stage pull request plugin files
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p plugins
+          : > "${RUNNER_TEMP}/changed-plugins.nul"
+
+          git fetch --no-tags origin "pull/${PR_NUMBER}/head"
+          if ! git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "${PR_HEAD_SHA}"
+          fi
+          git rev-parse --verify "${PR_HEAD_SHA}^{commit}" >/dev/null
+
+          base_ref="$(git rev-parse HEAD)"
+          merge_base="$(git merge-base "$base_ref" "$PR_HEAD_SHA")"
+
+          while IFS= read -r -d '' status && IFS= read -r -d '' path; do
+            if [[ "$path" == "published-ids.json" || "$path" =~ ^plugins/[^/]+\.json$ ]]; then
+              if [[ "$status" == "D" ]]; then
+                rm -f -- "$path"
+              else
+                tree_entry=""
+                IFS= read -r -d '' tree_entry < <(git ls-tree -z "$PR_HEAD_SHA" -- "$path")
+                meta="${tree_entry%%$'\t'*}"
+                read -r mode obj_type oid <<< "$meta"
+                if [[ "$obj_type" != "blob" || ( "$mode" != "100644" && "$mode" != "100755" ) ]]; then
+                  echo "::error file=${path}::Unsupported git object (${mode} ${obj_type}) for ${path}; regular file required."
+                  exit 1
+                fi
+                git cat-file blob "$oid" > "$path"
+                if [[ "$path" =~ ^plugins/[^/]+\.json$ ]]; then
+                  printf '%s\0' "$path" >> "${RUNNER_TEMP}/changed-plugins.nul"
+                fi
+              fi
+            elif [[ "$path" == plugins/* && "$status" != "D" ]]; then
+              echo "::error file=${path}::Unexpected path inside plugins/: ${path}. Only top-level plugins/<id>.json files are allowed."
+              exit 1
+            fi
+          done < <(git diff -z --no-renames --name-status "$merge_base" "$PR_HEAD_SHA")
 
       - name: Check published ids and plugin files
-        run: bun scripts/compile-registry.mjs --check --baseline-ref "origin/${{ github.base_ref }}"
+        run: bun scripts/compile-registry.mjs --check --baseline-ref HEAD
 
       - name: Verify changed plugin files
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
-          base="origin/${{ github.base_ref }}"
-          mapfile -t files < <(git diff --name-only --diff-filter=AM "$base"...HEAD -- 'plugins/*.json')
+          files=()
+          while IFS= read -r -d '' file; do
+            files+=("$file")
+          done < "${RUNNER_TEMP}/changed-plugins.nul"
+
           if [[ ${#files[@]} -eq 0 ]]; then
             echo "No plugin submission files changed."
             exit 0
           fi
+
           bun scripts/verify-plugin.mjs \
             --require-submission-auth \
-            --pr-url "${{ github.event.pull_request.html_url }}" \
-            --pr-author "${{ github.event.pull_request.user.login }}" \
-            --baseline-ref "$base" \
+            --pr-url "$PR_URL" \
+            --pr-author "$PR_AUTHOR" \
+            --baseline-ref HEAD \
             "${files[@]}"
