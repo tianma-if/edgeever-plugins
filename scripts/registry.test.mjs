@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { assertPublishedIdsAppendOnly, compileRegistry } from "./compile-registry.mjs";
-import { evaluateAutoMergeEligibility } from "./check-auto-merge.mjs";
+import { APPROVE_LISTING_LABEL, evaluateAutoMergeEligibility } from "./check-auto-merge.mjs";
 import { buildSubmissionDraft } from "./init-plugin.mjs";
 import { applyReleaseRefresh, planReleaseRefresh } from "./refresh-releases.mjs";
 import { scanPluginScript, scanPluginStyles, sha256Hex } from "./registry-lib.mjs";
@@ -454,6 +454,8 @@ describe("check-auto-merge", () => {
     previous,
     next,
     checkRuns,
+    timeline = [],
+    collaboratorPermissions = {},
   }) => async (url) => {
     const target = String(url);
     if (target.endsWith("/pulls/11")) {
@@ -472,13 +474,25 @@ describe("check-auto-merge", () => {
     if (target.includes("/pulls/11/files")) {
       return jsonResponse(files);
     }
+    if (target.includes("/issues/11/timeline")) {
+      return jsonResponse(timeline);
+    }
+    const permMatch = /\/collaborators\/([^/]+)\/permission$/.exec(target);
+    if (permMatch) {
+      const login = decodeURIComponent(permMatch[1]);
+      if (login in collaboratorPermissions) {
+        return jsonResponse({ permission: collaboratorPermissions[login] });
+      }
+      return new Response("Not Found", { status: 404 });
+    }
     if (target.includes("/contents/published-ids.json?ref=main")) {
       return textResponse(JSON.stringify({ ids: publishedIds }));
     }
-    if (target.includes(`/contents/plugins/${previous.id}.json?ref=main`)) {
+    const targetId = (next ?? previous).id;
+    if (previous && target.includes(`/contents/plugins/${targetId}.json?ref=main`)) {
       return textResponse(JSON.stringify(previous));
     }
-    if (target.includes(`/contents/plugins/${previous.id}.json?ref=${HEAD_SHA}`)) {
+    if (next && target.includes(`/contents/plugins/${targetId}.json?ref=${HEAD_SHA}`)) {
       return textResponse(JSON.stringify(next));
     }
     if (target.includes(`/commits/${HEAD_SHA}/check-runs`)) {
@@ -511,6 +525,8 @@ describe("check-auto-merge", () => {
       name: "Verify plugin submissions",
       status: "completed",
       conclusion: "success",
+      started_at: "2026-12-25T10:00:00Z",
+      completed_at: "2026-12-25T10:00:20Z",
       app: { slug: "github-actions" },
     },
   ];
@@ -634,5 +650,167 @@ describe("check-auto-merge", () => {
     expect(result.eligible).toBe(false);
     expect(result.reasons.some((reason) => reason.includes("strictly increase"))).toBe(true);
     expect(result.reasons.some((reason) => reason.includes("--no-network"))).toBe(true);
+  });
+
+  test("allows new plugin listing PR when maintainer applied 同意上架 after CI and ready-to-list is present", async () => {
+    const submission = createFixture().submission;
+    const result = await evaluateAutoMergeEligibility({
+      prNumber: 11,
+      headSha: HEAD_SHA,
+      request: createAutoMergeRequest({
+        pr: { labels: [{ name: "ready-to-list" }, { name: APPROVE_LISTING_LABEL }] },
+        files: [{ filename: `plugins/${submission.id}.json`, status: "added" }],
+        publishedIds: [],
+        previous: null,
+        next: submission,
+        checkRuns: passingCheckRuns,
+        timeline: [
+          { event: "committed", sha: HEAD_SHA },
+          { event: "labeled", label: { name: "ready-to-list" }, actor: { login: "tianma-if" }, created_at: "2026-12-25T10:05:00Z" },
+          { event: "labeled", label: { name: APPROVE_LISTING_LABEL }, actor: { login: "tianma-if" }, created_at: "2026-12-25T10:10:00Z" },
+        ],
+      }),
+      token: "",
+    });
+    expect(result.eligible).toBe(true);
+    expect(result.mode).toBe("maintainer-approved");
+    expect(result.changeKind).toBe("added");
+    expect(result.approvedBy).toBe("tianma-if");
+    expect(result.fromVersion).toBeNull();
+    expect(result.toVersion).toBe("1.2.0");
+  });
+
+  test("allows permission-expanding update PR when write collaborator applied 同意上架", async () => {
+    const { previous, next } = createUpdatePair({
+      nextOverrides: {
+        admitted: { permissions: ["notes:write", "network"], networkHosts: ["readwise.io", "api.readwise.io"] },
+      },
+    });
+    const result = await evaluateAutoMergeEligibility({
+      prNumber: 11,
+      headSha: HEAD_SHA,
+      request: createAutoMergeRequest({
+        pr: { labels: [{ name: "ready-to-list" }, { name: APPROVE_LISTING_LABEL }] },
+        files: [{ filename: `plugins/${previous.id}.json`, status: "modified" }],
+        publishedIds: [previous.id],
+        previous,
+        next,
+        checkRuns: passingCheckRuns,
+        timeline: [
+          { event: "committed", sha: HEAD_SHA },
+          { event: "labeled", label: { name: APPROVE_LISTING_LABEL }, actor: { login: "co-maintainer" }, created_at: "2026-12-25T10:15:00Z" },
+        ],
+        collaboratorPermissions: { "co-maintainer": "write" },
+      }),
+      token: "test-token",
+    });
+    expect(result.eligible).toBe(true);
+    expect(result.mode).toBe("maintainer-approved");
+    expect(result.changeKind).toBe("modified");
+    expect(result.approvedBy).toBe("co-maintainer");
+  });
+
+  test("blocks 同意上架 when commits arrive after labeling, CI starts after labeling, or actor lacks write permission", async () => {
+    const submission = createFixture().submission;
+    const afterCommitResult = await evaluateAutoMergeEligibility({
+      prNumber: 11,
+      headSha: HEAD_SHA,
+      request: createAutoMergeRequest({
+        pr: { labels: [{ name: "ready-to-list" }, { name: APPROVE_LISTING_LABEL }] },
+        files: [{ filename: `plugins/${submission.id}.json`, status: "added" }],
+        publishedIds: [],
+        previous: null,
+        next: submission,
+        checkRuns: passingCheckRuns,
+        timeline: [
+          { event: "labeled", label: { name: APPROVE_LISTING_LABEL }, actor: { login: "tianma-if" }, created_at: "2026-12-25T10:10:00Z" },
+          { event: "committed", sha: HEAD_SHA },
+        ],
+      }),
+      token: "",
+    });
+    expect(afterCommitResult.eligible).toBe(false);
+    expect(afterCommitResult.reasons.some((reason) => reason.includes("new commits or force-push"))).toBe(true);
+
+    const backdatedAndTriageResult = await evaluateAutoMergeEligibility({
+      prNumber: 11,
+      headSha: HEAD_SHA,
+      request: createAutoMergeRequest({
+        pr: { labels: [{ name: APPROVE_LISTING_LABEL }] },
+        files: [{ filename: `plugins/${submission.id}.json`, status: "added" }],
+        publishedIds: [submission.id],
+        previous: null,
+        next: submission,
+        checkRuns: [
+          {
+            id: 100,
+            name: "Verify plugin submissions",
+            status: "completed",
+            conclusion: "success",
+            started_at: "2026-12-25T10:20:00Z",
+            completed_at: "2026-12-25T10:20:20Z",
+            app: { slug: "github-actions" },
+          },
+        ],
+        timeline: [
+          { event: "committed", sha: HEAD_SHA },
+          { event: "labeled", label: { name: APPROVE_LISTING_LABEL }, actor: { login: "triage-user" }, created_at: "2026-12-25T10:10:00Z" },
+        ],
+        collaboratorPermissions: { "triage-user": "triage" },
+      }),
+      token: "test-token",
+    });
+    expect(backdatedAndTriageResult.eligible).toBe(false);
+    expect(backdatedAndTriageResult.reasons.some((reason) => reason.includes("ready-to-list"))).toBe(true);
+    expect(backdatedAndTriageResult.reasons.some((reason) => reason.includes("already listed in published-ids.json"))).toBe(true);
+    expect(backdatedAndTriageResult.reasons.some((reason) => reason.includes("before \"Verify plugin submissions\" started"))).toBe(true);
+    expect(backdatedAndTriageResult.reasons.some((reason) => reason.includes("write/maintain/admin permission"))).toBe(true);
+  });
+
+  test("blocks 同意上架 when disabled via allowApprovedLabel: false or when plugin is revoked", async () => {
+    const submission = createFixture().submission;
+    const disabledResult = await evaluateAutoMergeEligibility({
+      prNumber: 11,
+      headSha: HEAD_SHA,
+      allowApprovedLabel: false,
+      request: createAutoMergeRequest({
+        pr: { labels: [{ name: "ready-to-list" }, { name: APPROVE_LISTING_LABEL }] },
+        files: [{ filename: `plugins/${submission.id}.json`, status: "added" }],
+        publishedIds: [],
+        previous: null,
+        next: submission,
+        checkRuns: passingCheckRuns,
+      }),
+      token: "",
+    });
+    expect(disabledResult.eligible).toBe(false);
+    expect(disabledResult.mode).toBe("routine-update");
+
+    const { previous, next } = createUpdatePair({
+      nextOverrides: {
+        status: "revoked",
+        reason: "Malicious code",
+        revokedAt: "2026-12-25T10:00:00Z",
+      },
+    });
+    const revokedResult = await evaluateAutoMergeEligibility({
+      prNumber: 11,
+      headSha: HEAD_SHA,
+      request: createAutoMergeRequest({
+        pr: { labels: [{ name: "ready-to-list" }, { name: APPROVE_LISTING_LABEL }] },
+        files: [{ filename: `plugins/${previous.id}.json`, status: "modified" }],
+        publishedIds: [previous.id],
+        previous,
+        next,
+        checkRuns: passingCheckRuns,
+        timeline: [
+          { event: "committed", sha: HEAD_SHA },
+          { event: "labeled", label: { name: APPROVE_LISTING_LABEL }, actor: { login: "tianma-if" }, created_at: "2026-12-25T10:10:00Z" },
+        ],
+      }),
+      token: "",
+    });
+    expect(revokedResult.eligible).toBe(false);
+    expect(revokedResult.reasons.some((reason) => reason.includes("Revoked"))).toBe(true);
   });
 });

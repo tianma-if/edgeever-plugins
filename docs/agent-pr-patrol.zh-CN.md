@@ -4,7 +4,7 @@
 
 ## 巡检范围
 
-- **主巡检对象（Open PR）**：首次巡检全量扫描所有 `open` 状态的 PR，之后从上次成功扫描位置增量跟进新增或有新提交/评论/检查变化的 PR，并复查尚未打 `ready-to-list` 且等待修复或 CI 完成的未结项。
+- **主巡检对象（Open PR）**：首次巡检全量扫描所有 `open` 状态的 PR，之后从上次成功扫描位置增量跟进新增或有新提交/评论/标签/检查变化的 PR（特别是已带 `ready-to-list` 且维护者新打上 `同意上架` 的 PR），并复查尚未打 `ready-to-list` 且等待修复或 CI 完成的未结项。
   - **新插件上架 PR**：新增 `plugins/<id>.json` 的 PR。
   - **待审更新 PR**：修改已有 `plugins/<id>.json` 的 PR（含 `refresh-releases.yml` 机器人因 `network` 权限、静态扫描告警或权限/归属变更开出的待审更新 PR）。
   - **非插件条目 PR**（文档、脚本、工作流等）：不打 `ready-to-list`，在巡检汇报中简要列出供维护者跟进。
@@ -35,29 +35,37 @@
      - **插件作用**：1–3 句概括该插件做什么、面向什么场景、类型（插件/主题）及已核查版本（更新 PR 简述本次版本变更要点）。
      - **权限与外联**：声明的 `permissions`、`networkHosts`（无则注明“无”）及合理性结论。
      - **核查结论**：简明列出 PR 范围与 CI 状态、仓库/开源协议、源码与文档、Release 与 Manifest、安全审阅，并给出明确结论（**可合并上架** / **暂不可合并**及具体阻塞项）。
-2. **维护 `ready-to-list` 标签**：
-   - **全部无阻塞问题**（PR 变更合规、`Verify submission` CI 通过，且仓库、开源协议、可读源码/文档、公开 Release、Manifest 与安全审阅全部通过）：确保仓库存在 `ready-to-list` 标签并贴到该 PR 上，核对生效。
-   - **存在阻塞问题或新提交引入回归**（CI 失败、权限/归属未确认、存在安全隐患、源码与产物不一致等）：不贴 `ready-to-list`；若此前贴过则移除并说明原因。
-3. **自动合并（仅限低风险常规升级 PR，且须在调用授权范围内）**：
-   - **适用范围**：仅限已上架插件的常规版本升级 PR；**首次上架新插件 PR、扩权/改归属升级 PR、下架/恢复 PR、非插件条目 PR 一律不得自动合并**，仍保留由维护者人工合并。
-   - **全部满足方可自动合并**：
-     - 仅修改单个 `main` 已存在的 `plugins/<id>.json`（且该 `id` 已在 `published-ids.json` 中），版本号严格递增，未改动 `admitted`（`permissions`/`networkHosts`）、`apiVersion`/`themeApiVersion`、`repositoryUrl` 与 `licenseSpdx`。
-     - `Verify submission` CI 全绿且本机复核无错误；源码与 Release 产物安全审阅通过（可排除有明确上下文依据的静态扫描误报，如无外联的 `localStorage` 回退或纯静态模板渲染；若插件含 `network` 权限，须额外核对 `compare` diff 中所有网络请求未超出已批准域名且无数据外泄风险；存在任何真实风险、源码与产物不一致或难以判断的变更时禁止自动合并）。
-     - 已发表中文巡检摘要并贴上 `ready-to-list` 标签。
+2. **维护 `ready-to-list` 与尊重 `同意上架` 标签**：
+   - **`ready-to-list`（由巡检维护）**：
+     - **全部无阻塞问题**（PR 变更合规、`Verify submission` CI 通过，且仓库、开源协议、可读源码/文档、公开 Release、Manifest 与安全审阅全部通过）：确保仓库存在 `ready-to-list` 标签并贴到该 PR 上，核对生效。
+     - **存在阻塞问题或新提交引入回归**（CI 失败、权限/归属未确认、存在安全隐患、源码与产物不一致等）：不贴 `ready-to-list`；若此前贴过则移除并说明原因。
+   - **`同意上架`（仅由维护者人工添加）**：
+     - 巡检**绝不得**自行给任何 PR 添加 `同意上架` 标签。
+     - 若 PR 带有 `同意上架`，但打标之后出现新提交/强推（`check-auto-merge.mjs` 会拦截），或复查发现阻塞项/安全回归：不得自动合并，移除已失效的 `同意上架`（存在阻塞项时一并移除 `ready-to-list`），并在中文评论中说明新提交变化或阻塞原因，提示维护者复核后重新打上 `同意上架`。
+3. **自动合并推上架（须在调用授权范围内，且全部通过确定性硬校验）**：
+   - 合并至 `main` 后，`.github/workflows/publish-registry.yml` 会自动编译签名、记录 `published-ids.json` 并发布至 GitHub Release 与 Cloudflare R2，完成上架。
+   - 仅支持以下两种模式，**下架/恢复 PR（`status: "revoked"`）、多文件 PR、非插件条目 PR、以及未通过硬校验的 PR 一律不得自动合并**：
+     - **模式 A：常规升级自动合并（`routine-update`，无需 `同意上架`）**
+       - 仅修改单个 `main` 已存在的 `plugins/<id>.json`（且 `<id>` 已在 `published-ids.json` 中），版本号严格递增，未改动 `admitted`（`permissions`/`networkHosts`）、`apiVersion`/`themeApiVersion`、`repositoryUrl` 与 `licenseSpdx`。
+       - `Verify submission` CI 全绿且本机复核无错误；源码与 Release 产物安全审阅通过（可排除有明确上下文依据的静态扫描误报，如无外联的 `localStorage` 回退或纯静态模板渲染；若插件含 `network` 权限，须额外核对 `compare` diff 中所有网络请求未超出已批准域名且无数据外泄风险；存在任何真实风险、源码与产物不一致或难以判断的变更时禁止自动合并）。
+       - 已发表中文巡检摘要并贴上 `ready-to-list` 标签。
+     - **模式 B：维护者批准自动上架（`maintainer-approved`，凭 `同意上架` 触发）**
+       - 适用于维护者人工打上 `同意上架` 标签的新插件首次上架 PR（新增单个 `plugins/<id>.json` 且 `<id>` 不在 `published-ids.json` 中），或含权限/外联/协议/API/元数据变更的已上架插件更新 PR（修改单个已存在的 `plugins/<id>.json` 且版本不降级）。
+       - **安全前提缺一不可**：当前 `headSha` 已完成完整巡检核查且无阻塞问题（已发中文巡检摘要、`Verify submission` CI 全绿、已贴 `ready-to-list` 标签）；PR 时间线中 `同意上架` 须由具备 `write`/`maintain`/`admin` 权限的仓库维护者添加，且添加时间晚于当前提交的 `Verify plugin submissions` 启动时间、之后无任何新提交或强推。
    - **强制硬校验与锁 SHA 合并**：
-     - 合并前必须运行确定性硬校验脚本：`GH_TOKEN="$(gh auth token)" bun scripts/check-auto-merge.mjs --pr <number> --head-sha <headSha>`（或环境已提供 `GITHUB_TOKEN`/`GH_TOKEN`）；脚本返回非 `0` 时一律不得合并，并在巡检汇报中记录拦截原因。
+     - 合并前必须运行确定性硬校验脚本：`GH_TOKEN="$(gh auth token)" bun scripts/check-auto-merge.mjs --pr <number> --head-sha <headSha>`（或环境已提供 `GITHUB_TOKEN`/`GH_TOKEN`）；脚本会自动识别 `routine-update` / `maintainer-approved` 模式并校验全部硬门槛，返回非 `0` 时一律不得合并，并在巡检汇报中记录拦截原因。
      - 硬校验通过后执行：`gh pr merge <number> --repo tianma-if/edgeever-plugins --squash --match-head-commit <headSha>`，核对 PR 状态变为 `MERGED` 并记录合并提交 SHA。
-     - 在巡检汇报中单列“已自动合并”列表（PR 编号、插件 ID、版本跨度与变更要点），便于维护者事后审计。
+     - 在巡检汇报中单列“已自动合并”列表（PR 编号、模式 `常规升级`/`同意上架`、插件 ID、版本与变更要点），便于维护者事后审计。
 4. **按作者语言补充反馈（按需）**：
    - 存在阻塞项时，按作者语言另发一条简洁、可执行的反馈评论，逐条说明缺失/问题及修复方式。
    - 若 PR 作者本身使用中文，可将摘要与给作者的反馈合并在一条中文评论内，不重复刷屏。
    - 对机器人开出的待审更新 PR，只需发面向维护者的中文审阅摘要并维护标签，无需给机器人写修改指引。
 5. **回执与幂等**：
    - 每条评论、标签变更与自动合并后核对 GitHub 返回结果（评论 ID / 标签列表 / 合并状态与提交 SHA），拿到回执才记为已完成；失败不阻断其他 PR，遇超时先查 GitHub 历史确认是否已落地。
-   - 若 PR 的 `headRefOid`（最新提交 SHA）、评论、CI 结论均未变化，不重复发表评论或重复折腾标签。
+   - 若 PR 的 `headRefOid`（最新提交 SHA）、评论、标签（含 `同意上架`）与 CI 结论均未变化，不重复发表评论或重复折腾标签；若维护者新打上了 `同意上架` 标签，即使提交与 CI 未变，也须进入自动合并校验流程。
 
 ## 状态记录
 
 状态文件 `prs.json`（及顺带记录非 PR Issue 的 `issues.json`）保存于巡检状态目录，记录：
 - `lastSuccessfulScanAt`：上次成功完成扫描的 ISO 时间。
-- `prs["<number>"]`：PR `updatedAt`、`headSha`、`kind`（`new` / `update` / `other`）、`pluginId`、`repositoryUrl`、`releaseTag`、`sourceRevision`、CI 状态、中文摘要评论 ID（`zhSummaryCommentId`）、作者反馈评论 ID（`authorFeedbackCommentId`）、已核实的 `ready-to-list` 标签状态（`readyToList`）、核查结论、阻塞项列表，以及自动合并记录（`autoMerged`、`mergedAt`、`mergeCommitOid`）。
+- `prs["<number>"]`：PR `updatedAt`、`headSha`、`kind`（`new` / `update` / `other`）、`pluginId`、`repositoryUrl`、`releaseTag`、`sourceRevision`、CI 状态、中文摘要评论 ID（`zhSummaryCommentId`）、作者反馈评论 ID（`authorFeedbackCommentId`）、已核实的 `ready-to-list` 与 `同意上架` 标签状态（`readyToList`、`approveListing`）、核查结论、阻塞项列表，以及自动合并记录（`autoMerged`、`autoMergeMode`、`mergedAt`、`mergeCommitOid`）。

@@ -10,10 +10,13 @@ import {
 export const DEFAULT_REPO = "tianma-if/edgeever-plugins";
 export const DEFAULT_BASE = "main";
 export const READY_LABEL = "ready-to-list";
+export const APPROVE_LISTING_LABEL = "同意上架";
 export const REQUIRED_CHECK_NAME = "Verify plugin submissions";
 
 const REPO_PATTERN = /^([^/]+)\/([^/]+)$/;
 const PLUGIN_FILE_PATTERN = /^plugins\/([^/]+)\.json$/;
+const MAX_TIMELINE_PAGES = 20;
+const MAINTAINER_PERMISSIONS = new Set(["admin", "maintain", "write"]);
 const FAILING_CONCLUSIONS = new Set([
   "failure",
   "timed_out",
@@ -24,6 +27,70 @@ const FAILING_CONCLUSIONS = new Set([
 ]);
 
 const encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
+
+const parseNextLink = (header) => {
+  if (!header) return null;
+  for (const part of String(header).split(",")) {
+    const match = /<([^>]+)>;\s*rel="next"/.exec(part.trim());
+    if (match) return match[1];
+  }
+  return null;
+};
+
+const fetchTimelineEvents = async (request, repo, prNumber, token) => {
+  const events = [];
+  let nextUrl = `https://api.github.com/repos/${repo}/issues/${prNumber}/timeline?per_page=100`;
+  for (let page = 0; page < MAX_TIMELINE_PAGES && nextUrl; page += 1) {
+    const response = await githubGet(request, nextUrl, { token });
+    if (!response.ok) {
+      return { ok: false, error: `Failed to load PR #${prNumber} timeline (HTTP ${response.status}).`, events: [] };
+    }
+    const batch = await readJsonBody(response);
+    if (!Array.isArray(batch)) {
+      return { ok: false, error: `Invalid timeline payload for PR #${prNumber}.`, events: [] };
+    }
+    events.push(...batch);
+    nextUrl = parseNextLink(response.headers?.get?.("link"));
+  }
+  if (nextUrl) {
+    return {
+      ok: false,
+      error: `PR #${prNumber} timeline exceeded ${MAX_TIMELINE_PAGES} pages; cannot safely verify "${APPROVE_LISTING_LABEL}".`,
+      events: [],
+    };
+  }
+  return { ok: true, error: null, events };
+};
+
+const confirmMaintainerPermission = async (request, repo, actor, token) => {
+  if (!actor) {
+    return { ok: false, error: `Unable to determine who applied "${APPROVE_LISTING_LABEL}".` };
+  }
+  const match = REPO_PATTERN.exec(repo);
+  const repoOwner = match?.[1] ?? "";
+  if (repoOwner && actor.toLocaleLowerCase() === repoOwner.toLocaleLowerCase()) {
+    return { ok: true, permission: "owner" };
+  }
+  const response = await githubGet(
+    request,
+    `https://api.github.com/repos/${repo}/collaborators/${encodeURIComponent(actor)}/permission`,
+    { token },
+  );
+  if (!response.ok) {
+    return {
+      ok: false,
+      error: `Failed to verify repository permission for "${actor}" (HTTP ${response.status}).`,
+    };
+  }
+  const body = await readJsonBody(response);
+  if (MAINTAINER_PERMISSIONS.has(body?.permission)) {
+    return { ok: true, permission: body.permission };
+  }
+  return {
+    ok: false,
+    error: `User "${actor}" does not have write/maintain/admin permission to approve listing (permission=${body?.permission ?? "none"}).`,
+  };
+};
 
 const fetchRawJson = async (request, repo, path, ref, token) => {
   const url = `https://api.github.com/repos/${repo}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`;
@@ -51,7 +118,7 @@ const isNewerRun = (candidate, current) => {
   return candidateTime >= currentTime;
 };
 
-export const evaluateCheckRuns = (checkRuns, requiredCheckName = REQUIRED_CHECK_NAME) => {
+const inspectCheckRuns = (checkRuns, requiredCheckName = REQUIRED_CHECK_NAME) => {
   const reasons = [];
   const latestByName = new Map();
   for (const run of checkRuns ?? []) {
@@ -63,9 +130,14 @@ export const evaluateCheckRuns = (checkRuns, requiredCheckName = REQUIRED_CHECK_
   }
 
   let requiredRun = null;
+  let earliestRequiredStartedAt = null;
   for (const run of checkRuns ?? []) {
     if (run?.name !== requiredCheckName) continue;
     if (run.app?.slug && run.app.slug !== "github-actions") continue;
+    const startedAt = Date.parse(run.started_at || "");
+    if (!Number.isNaN(startedAt) && (earliestRequiredStartedAt === null || startedAt < earliestRequiredStartedAt)) {
+      earliestRequiredStartedAt = startedAt;
+    }
     if (!requiredRun || isNewerRun(run, requiredRun)) {
       requiredRun = run;
     }
@@ -88,7 +160,66 @@ export const evaluateCheckRuns = (checkRuns, requiredCheckName = REQUIRED_CHECK_
     }
   }
 
-  return reasons;
+  return { reasons, earliestRequiredStartedAt };
+};
+
+export const evaluateCheckRuns = (checkRuns, requiredCheckName = REQUIRED_CHECK_NAME) => (
+  inspectCheckRuns(checkRuns, requiredCheckName).reasons
+);
+
+const verifyApproveListingEvent = async ({
+  events,
+  earliestRequiredStartedAt,
+  request,
+  repo,
+  token,
+}) => {
+  const reasons = [];
+  let lastLabeledIndex = -1;
+  for (let index = 0; index < events.length; index += 1) {
+    const item = events[index];
+    if (item?.event === "labeled" && item?.label?.name === APPROVE_LISTING_LABEL) {
+      lastLabeledIndex = index;
+    }
+  }
+  if (lastLabeledIndex === -1) {
+    return {
+      reasons: [`Could not find a "${APPROVE_LISTING_LABEL}" label event in PR timeline.`],
+      approvedBy: null,
+      approvedAt: null,
+    };
+  }
+
+  const approveEvent = events[lastLabeledIndex];
+  const approvedBy = approveEvent?.actor?.login ?? null;
+  const approvedAt = approveEvent?.created_at ?? null;
+
+  for (let index = lastLabeledIndex + 1; index < events.length; index += 1) {
+    const item = events[index];
+    if (item?.event === "unlabeled" && item?.label?.name === APPROVE_LISTING_LABEL) {
+      reasons.push(`Label "${APPROVE_LISTING_LABEL}" was later removed in PR timeline.`);
+    }
+    if (item?.event === "committed" || item?.event === "head_ref_force_pushed") {
+      reasons.push(
+        `PR received new commits or force-push after "${APPROVE_LISTING_LABEL}" was applied; re-apply "${APPROVE_LISTING_LABEL}" after re-reviewing.`,
+      );
+      break;
+    }
+  }
+
+  const approveTime = Date.parse(approvedAt || "");
+  if (!Number.isNaN(approveTime) && earliestRequiredStartedAt !== null && earliestRequiredStartedAt > approveTime) {
+    reasons.push(
+      `Label "${APPROVE_LISTING_LABEL}" was applied before "${REQUIRED_CHECK_NAME}" started on this commit; re-apply "${APPROVE_LISTING_LABEL}" after CI runs on the latest commit.`,
+    );
+  }
+
+  const permission = await confirmMaintainerPermission(request, repo, approvedBy, token);
+  if (!permission.ok) {
+    reasons.push(permission.error);
+  }
+
+  return { reasons, approvedBy, approvedAt };
 };
 
 export const evaluateAutoMergeEligibility = async ({
@@ -98,6 +229,7 @@ export const evaluateAutoMergeEligibility = async ({
   baseBranch = DEFAULT_BASE,
   requireReadyLabel = true,
   allowNetwork = true,
+  allowApprovedLabel = true,
   request = fetch,
   token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "",
 } = {}) => {
@@ -117,6 +249,8 @@ export const evaluateAutoMergeEligibility = async ({
   if (reasons.length > 0) {
     return {
       eligible: false,
+      mode: "routine-update",
+      changeKind: null,
       repo,
       prNumber: parsedPr,
       headSha: normalizedSha,
@@ -124,6 +258,8 @@ export const evaluateAutoMergeEligibility = async ({
       fromVersion: null,
       toVersion: null,
       hasNetworkPermission: false,
+      approvedBy: null,
+      approvedAt: null,
       reasons,
     };
   }
@@ -132,6 +268,8 @@ export const evaluateAutoMergeEligibility = async ({
   if (!prResponse.ok) {
     return {
       eligible: false,
+      mode: "routine-update",
+      changeKind: null,
       repo,
       prNumber: parsedPr,
       headSha: normalizedSha,
@@ -139,10 +277,15 @@ export const evaluateAutoMergeEligibility = async ({
       fromVersion: null,
       toVersion: null,
       hasNetworkPermission: false,
+      approvedBy: null,
+      approvedAt: null,
       reasons: [`Failed to load PR #${parsedPr} (HTTP ${prResponse.status}).`],
     };
   }
   const pr = await readJsonBody(prResponse);
+  const labelNames = new Set((pr.labels ?? []).map((label) => label?.name).filter(Boolean));
+  const hasApproveLabel = labelNames.has(APPROVE_LISTING_LABEL);
+  const mode = allowApprovedLabel && hasApproveLabel ? "maintainer-approved" : "routine-update";
 
   if (pr.state !== "open") reasons.push(`PR #${parsedPr} is not open (state=${pr.state}).`);
   if (pr.draft) reasons.push(`PR #${parsedPr} is a draft.`);
@@ -155,7 +298,7 @@ export const evaluateAutoMergeEligibility = async ({
   if (pr.mergeable === false || pr.mergeable_state === "dirty") {
     reasons.push(`PR #${parsedPr} is not cleanly mergeable (mergeable=${pr.mergeable}, state=${pr.mergeable_state}).`);
   }
-  if (requireReadyLabel && !(pr.labels ?? []).some((label) => label?.name === READY_LABEL)) {
+  if (requireReadyLabel && !labelNames.has(READY_LABEL)) {
     reasons.push(`PR #${parsedPr} is missing the "${READY_LABEL}" label.`);
   }
   if (pr.changed_files !== 1) {
@@ -169,6 +312,7 @@ export const evaluateAutoMergeEligibility = async ({
   );
   let pluginId = null;
   let pluginFilename = null;
+  let changeKind = null;
   if (!filesResponse.ok) {
     reasons.push(`Failed to load PR #${parsedPr} files (HTTP ${filesResponse.status}).`);
   } else {
@@ -180,11 +324,18 @@ export const evaluateAutoMergeEligibility = async ({
       const match = PLUGIN_FILE_PATTERN.exec(file.filename ?? "");
       if (!match) {
         reasons.push(`Changed file "${file.filename}" is not a top-level plugins/<id>.json file.`);
-      } else if (file.status !== "modified") {
-        reasons.push(`File "${file.filename}" has status "${file.status}"; only updates to existing plugins ("modified") are eligible.`);
+      } else if (mode === "routine-update" && file.status !== "modified") {
+        reasons.push(
+          `File "${file.filename}" has status "${file.status}"; only updates to existing plugins ("modified") are eligible without the "${APPROVE_LISTING_LABEL}" label.`,
+        );
+      } else if (mode === "maintainer-approved" && file.status !== "added" && file.status !== "modified") {
+        reasons.push(
+          `File "${file.filename}" has status "${file.status}"; only "added" or "modified" plugin files are eligible.`,
+        );
       } else {
         pluginId = match[1];
         pluginFilename = file.filename;
+        changeKind = file.status;
       }
     }
   }
@@ -193,7 +344,47 @@ export const evaluateAutoMergeEligibility = async ({
   let toVersion = null;
   let hasNetworkPermission = false;
 
-  if (pluginId && pluginFilename) {
+  if (pluginId && pluginFilename && changeKind === "added") {
+    const [publishedResult, nextResult] = await Promise.all([
+      fetchRawJson(request, repo, "published-ids.json", baseBranch, token),
+      fetchRawJson(request, repo, pluginFilename, normalizedSha, token),
+    ]);
+
+    if (!publishedResult.ok) {
+      reasons.push(publishedResult.error);
+    } else if (!Array.isArray(publishedResult.data?.ids)) {
+      reasons.push(`Invalid published-ids.json on ${baseBranch}.`);
+    } else if (publishedResult.data.ids.includes(pluginId)) {
+      reasons.push(`Plugin "${pluginId}" is already listed in published-ids.json on ${baseBranch}.`);
+    }
+
+    if (!nextResult.ok) {
+      reasons.push(nextResult.error);
+    } else {
+      const next = nextResult.data;
+      const nextShapeErrors = assertSubmissionShape(next);
+      if (nextShapeErrors.length > 0) {
+        reasons.push(`Submitted ${pluginFilename} is invalid: ${nextShapeErrors.join("; ")}`);
+      }
+      if (next?.id !== pluginId) {
+        reasons.push(`Plugin id mismatch for ${pluginFilename}.`);
+      }
+      if (next?.status === "revoked") {
+        reasons.push("Revoked or revocation-changing submissions are never eligible for auto-merge.");
+      }
+      if (next?.apiVersion && !next?.verification?.checksums?.mainJs) {
+        reasons.push(`Plugin "${pluginId}" must pin main.js checksum.`);
+      }
+      if (nextShapeErrors.length === 0) {
+        toVersion = next.verification.version;
+        hasNetworkPermission = (next.admitted?.permissions ?? []).includes("network")
+          || (next.admitted?.networkHosts?.length ?? 0) > 0;
+        if (!allowNetwork && hasNetworkPermission) {
+          reasons.push("Plugins with network permission are excluded by --no-network.");
+        }
+      }
+    }
+  } else if (pluginId && pluginFilename && changeKind === "modified") {
     const [publishedResult, previousResult, nextResult] = await Promise.all([
       fetchRawJson(request, repo, "published-ids.json", baseBranch, token),
       fetchRawJson(request, repo, pluginFilename, baseBranch, token),
@@ -228,6 +419,9 @@ export const evaluateAutoMergeEligibility = async ({
       if (previous?.status === "revoked" || next?.status === "revoked") {
         reasons.push("Revoked or revocation-changing submissions are never eligible for auto-merge.");
       }
+      if (next?.apiVersion && !next?.verification?.checksums?.mainJs) {
+        reasons.push(`Plugin "${pluginId}" must pin main.js checksum.`);
+      }
 
       if (previousShapeErrors.length === 0 && nextShapeErrors.length === 0) {
         fromVersion = previous.verification.version;
@@ -235,12 +429,17 @@ export const evaluateAutoMergeEligibility = async ({
         hasNetworkPermission = (next.admitted?.permissions ?? []).includes("network")
           || (next.admitted?.networkHosts?.length ?? 0) > 0;
 
-        if (!sameIdentity(previous, next)) {
-          reasons.push("Submission changed identity, license, API version, or admitted permissions/networkHosts.");
+        if (mode === "routine-update") {
+          if (!sameIdentity(previous, next)) {
+            reasons.push("Submission changed identity, license, API version, or admitted permissions/networkHosts.");
+          }
+          if (compareVersions(toVersion, fromVersion) <= 0) {
+            reasons.push(`Version must strictly increase (current=${fromVersion}, proposed=${toVersion}).`);
+          }
+        } else if (compareVersions(toVersion, fromVersion) < 0) {
+          reasons.push(`Version cannot decrease (current=${fromVersion}, proposed=${toVersion}).`);
         }
-        if (compareVersions(toVersion, fromVersion) <= 0) {
-          reasons.push(`Version must strictly increase (current=${fromVersion}, proposed=${toVersion}).`);
-        }
+
         if (!allowNetwork && hasNetworkPermission) {
           reasons.push("Plugins with network permission are excluded by --no-network.");
         }
@@ -253,15 +452,40 @@ export const evaluateAutoMergeEligibility = async ({
     `https://api.github.com/repos/${repo}/commits/${normalizedSha}/check-runs?per_page=100`,
     { token },
   );
+  let earliestRequiredStartedAt = null;
   if (!checksResponse.ok) {
     reasons.push(`Failed to load check runs for ${normalizedSha} (HTTP ${checksResponse.status}).`);
   } else {
     const checksBody = await readJsonBody(checksResponse);
-    reasons.push(...evaluateCheckRuns(checksBody.check_runs ?? [], REQUIRED_CHECK_NAME));
+    const checkEvaluation = inspectCheckRuns(checksBody.check_runs ?? [], REQUIRED_CHECK_NAME);
+    earliestRequiredStartedAt = checkEvaluation.earliestRequiredStartedAt;
+    reasons.push(...checkEvaluation.reasons);
+  }
+
+  let approvedBy = null;
+  let approvedAt = null;
+  if (mode === "maintainer-approved") {
+    const timelineResult = await fetchTimelineEvents(request, repo, parsedPr, token);
+    if (!timelineResult.ok) {
+      reasons.push(timelineResult.error);
+    } else {
+      const approval = await verifyApproveListingEvent({
+        events: timelineResult.events,
+        earliestRequiredStartedAt,
+        request,
+        repo,
+        token,
+      });
+      approvedBy = approval.approvedBy;
+      approvedAt = approval.approvedAt;
+      reasons.push(...approval.reasons);
+    }
   }
 
   return {
     eligible: reasons.length === 0,
+    mode,
+    changeKind,
     repo,
     prNumber: parsedPr,
     headSha: normalizedSha,
@@ -269,6 +493,8 @@ export const evaluateAutoMergeEligibility = async ({
     fromVersion,
     toVersion,
     hasNetworkPermission,
+    approvedBy,
+    approvedAt,
     reasons,
   };
 };
@@ -281,6 +507,7 @@ const readArgs = (argv) => {
     baseBranch: DEFAULT_BASE,
     requireReadyLabel: true,
     allowNetwork: true,
+    allowApprovedLabel: true,
     json: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
@@ -290,6 +517,7 @@ const readArgs = (argv) => {
     else if (arg === "--head-sha") options.headSha = argv[++index] ?? "";
     else if (arg === "--base") options.baseBranch = argv[++index] ?? "";
     else if (arg === "--no-network") options.allowNetwork = false;
+    else if (arg === "--no-approved-label") options.allowApprovedLabel = false;
     else if (arg === "--skip-ready-label") options.requireReadyLabel = false;
     else if (arg === "--json") options.json = true;
     else throw new Error(`Unknown argument ${arg}.`);
@@ -305,9 +533,14 @@ if (import.meta.main) {
   } else if (result.eligible) {
     const versionPart = result.fromVersion && result.toVersion
       ? ` (${result.fromVersion} -> ${result.toVersion})`
-      : "";
+      : result.toVersion
+        ? ` (v${result.toVersion})`
+        : "";
+    const modePart = result.mode === "maintainer-approved"
+      ? ` [maintainer-approved by ${result.approvedBy}]`
+      : " [routine-update]";
     console.log(
-      `PASS: PR #${result.prNumber} (${result.pluginId}${versionPart}, head=${result.headSha}) is eligible for auto-merge.`,
+      `PASS: PR #${result.prNumber} (${result.pluginId}${versionPart}, head=${result.headSha})${modePart} is eligible for auto-merge.`,
     );
   } else {
     console.error(`BLOCKED: PR #${result.prNumber} is not eligible for auto-merge:`);
