@@ -652,7 +652,7 @@ describe("check-auto-merge", () => {
     expect(result.reasons.some((reason) => reason.includes("--no-network"))).toBe(true);
   });
 
-  test("allows new plugin listing PR when maintainer applied 同意上架 after CI and ready-to-list is present", async () => {
+  test("allows new plugin listing PR when maintainer applied approved-to-list after CI and ready-to-list is present", async () => {
     const submission = createFixture().submission;
     const result = await evaluateAutoMergeEligibility({
       prNumber: 11,
@@ -680,7 +680,7 @@ describe("check-auto-merge", () => {
     expect(result.toVersion).toBe("1.2.0");
   });
 
-  test("allows permission-expanding update PR when write collaborator applied 同意上架", async () => {
+  test("allows permission-expanding update PR when write collaborator applied approved-to-list", async () => {
     const { previous, next } = createUpdatePair({
       nextOverrides: {
         admitted: { permissions: ["notes:write", "network"], networkHosts: ["readwise.io", "api.readwise.io"] },
@@ -710,7 +710,7 @@ describe("check-auto-merge", () => {
     expect(result.approvedBy).toBe("co-maintainer");
   });
 
-  test("blocks 同意上架 when commits arrive after labeling, CI starts after labeling, or actor lacks write permission", async () => {
+  test("blocks approved-to-list when commits arrive after labeling, CI starts after labeling, or actor lacks write permission", async () => {
     const submission = createFixture().submission;
     const afterCommitResult = await evaluateAutoMergeEligibility({
       prNumber: 11,
@@ -767,7 +767,7 @@ describe("check-auto-merge", () => {
     expect(backdatedAndTriageResult.reasons.some((reason) => reason.includes("write/maintain/admin permission"))).toBe(true);
   });
 
-  test("blocks 同意上架 when disabled via allowApprovedLabel: false or when plugin is revoked", async () => {
+  test("blocks approved-to-list when disabled via allowApprovedLabel: false or when plugin is revoked", async () => {
     const submission = createFixture().submission;
     const disabledResult = await evaluateAutoMergeEligibility({
       prNumber: 11,

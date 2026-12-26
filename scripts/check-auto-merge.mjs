@@ -10,7 +10,7 @@ import {
 export const DEFAULT_REPO = "tianma-if/edgeever-plugins";
 export const DEFAULT_BASE = "main";
 export const READY_LABEL = "ready-to-list";
-export const APPROVE_LISTING_LABEL = "同意上架";
+export const APPROVE_LISTING_LABEL = "approved-to-list";
 export const REQUIRED_CHECK_NAME = "Verify plugin submissions";
 
 const REPO_PATTERN = /^([^/]+)\/([^/]+)$/;

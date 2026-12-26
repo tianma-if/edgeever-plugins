@@ -12,8 +12,8 @@
 ```text
 在 /Users/tianma/Developer/Projects/edgeever-plugins 对 GitHub 仓库 tianma-if/edgeever-plugins 执行社区插件 PR 定时巡检。
 先读取仓库根目录 AGENTS.md 和 docs/agent-pr-patrol.zh-CN.md，并严格按其中规则执行（含独占锁与状态交接；文件缺失或无法读取时报告，不凭记忆写入）。
-本轮常规写入授权：允许发表 PR/Issue 评论（PR 中文插件作用归纳与核查摘要、按作者语言补充问题反馈、对误走 Issue 的提交简要引导改提 PR）、维护 PR 的 ready-to-list 标签（以及在打标后出现新提交/强推或阻塞回归时移除已失效的 同意上架 标签）；对完全满足 docs/agent-pr-patrol.zh-CN.md 条件的已上架插件常规升级 PR，或维护者人工打上 同意上架 且同时具备 ready-to-list 的插件上架/更新 PR，在通过 `bun scripts/check-auto-merge.mjs --pr <number> --head-sha <headSha>` 硬校验后，允许使用 `gh pr merge --squash --match-head-commit <headSha>` 自动合并推上架。
-禁止操作：不得修改本仓库主工作区文件、不得提交或推送代码、不得执行待审插件代码、不得关闭 Issue、不得自行添加 同意上架 标签、不得自动合并未获 同意上架 的新上架/扩权升级 PR、下架/恢复 PR、非插件条目 PR 或未通过硬校验的 PR。
+本轮常规写入授权：允许发表 PR/Issue 评论（PR 中文插件作用归纳与核查摘要、按作者语言补充问题反馈、对误走 Issue 的提交简要引导改提 PR）、维护 PR 的 ready-to-list 标签（以及在打标后出现新提交/强推或阻塞回归时移除已失效的 approved-to-list 标签）；对完全满足 docs/agent-pr-patrol.zh-CN.md 条件的已上架插件常规升级 PR，或维护者人工打上 approved-to-list 且同时具备 ready-to-list 的插件上架/更新 PR，在通过 `bun scripts/check-auto-merge.mjs --pr <number> --head-sha <headSha>` 硬校验后，允许使用 `gh pr merge --squash --match-head-commit <headSha>` 自动合并推上架。
+禁止操作：不得修改本仓库主工作区文件、不得提交或推送代码、不得执行待审插件代码、不得关闭 Issue、不得自行添加 approved-to-list 标签、不得自动合并未获 approved-to-list 的新上架/扩权升级 PR、下架/恢复 PR、非插件条目 PR 或未通过硬校验的 PR。
 在本聊天中文简短汇报；GitHub 沟通语言按文档执行。
 ```
 
