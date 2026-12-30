@@ -1,0 +1,36 @@
+{
+  "id": "com.edgeever.canvas-studio",
+  "name": "Canvas Studio WebGL Effects",
+  "description": "Creative WebGL2 & Three.js studio for EdgeEver inspired by DavidHDev/canvas-ui: 6 procedural paper & fabric surfaces, 10 fullscreen interactive GPU overlays, and 9 stylized 3D object renderers with draggable corner widgets.",
+  "locales": {
+    "zh-CN": {
+      "name": "Canvas Studio · WebGL 创意特效工坊",
+      "description": "灵感致敬 DavidHDev/canvas-ui 的纯 MIT 开源 WebGL2 与 Three.js 创意特效工坊：提供 6 种程序化纸张/织物底纹、10 种零侵入全屏交互氛围特效，以及 9 种支持自定义 SVG/图片/GLB 模型的 3D 悬浮挂件。"
+    }
+  },
+  "author": "LWY",
+  "category": "Themes",
+  "repositoryUrl": "https://github.com/professorjun/edgeever-canvas-studio",
+  "licenseSpdx": "MIT",
+  "sourceRevision": "65aea057eb00bb764a1e69f4bba0e7ee9b1ecf68",
+  "releaseTag": "v1.0.0",
+  "apiVersion": "2",
+  "verification": {
+    "version": "1.0.0",
+    "checksums": {
+      "manifestJson": "70d61ff6607a80963b5ecb8bd1e228100cb93971739df5b0f58e10391ca5adfb",
+      "mainJs": "bdc11be6b924b195bd621e830e082e5162bf80ec5c47a734cfd90ff5b2ce2c96",
+      "stylesCss": "888e20acac4fd3b5d1ad7c4fc9bcb25daa9aef8a77ff7bb256d84bae1f91fa41"
+    }
+  },
+  "admitted": {
+    "permissions": [
+      "ui:commands",
+      "ui:navigation",
+      "ui:notices",
+      "ui:panels",
+      "storage"
+    ],
+    "networkHosts": []
+  }
+}
