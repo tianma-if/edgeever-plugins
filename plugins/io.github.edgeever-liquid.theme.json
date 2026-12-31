@@ -1,0 +1,22 @@
+{
+  "id": "io.github.edgeever-liquid.theme",
+  "name": "灵境 · 雾蓝",
+  "description": "EdgeEver 原生雾蓝主题，支持浅色与深色模式。",
+  "author": "Aijuner",
+  "category": "Themes",
+  "repositoryUrl": "https://github.com/rolandanan/lingjing-theme",
+  "licenseSpdx": "MIT",
+  "sourceRevision": "33d1398b7b5069ce2a017a7b7678f99b7671e392",
+  "releaseTag": "v1.3.1",
+  "themeApiVersion": "1",
+  "verification": {
+    "version": "1.3.1",
+    "checksums": {
+      "manifestJson": "c92d3696a45ace38711223a68b001e45cf8895c16d4f3d09688e0eb15977d5d1"
+    }
+  },
+  "admitted": {
+    "permissions": [],
+    "networkHosts": []
+  }
+}
