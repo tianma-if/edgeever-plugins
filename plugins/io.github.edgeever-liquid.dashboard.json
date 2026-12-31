@@ -1,0 +1,32 @@
+{
+  "id": "io.github.edgeever-liquid.dashboard",
+  "name": "灵境工作台",
+  "description": "液态玻璃工作台，支持笔记检索、待办汇总、空间绑定、侧栏阅读、快速记录与自定义布局。",
+  "author": "Aijuner",
+  "category": "Productivity",
+  "repositoryUrl": "https://github.com/rolandanan/lingjing-workspace",
+  "licenseSpdx": "MIT",
+  "sourceRevision": "aa09e87330494ced2f38b2766a52f77fad0dadc9",
+  "releaseTag": "v2.0.1",
+  "apiVersion": "2",
+  "verification": {
+    "version": "2.0.1",
+    "checksums": {
+      "manifestJson": "ef2bce07ad853d90500bde3db524ccc5963689308fe80633dac6feb79be231af",
+      "mainJs": "f82a064ce002dead2b6023e11df67ac90cbfb47f529fa65b891e05f29ae019c8"
+    }
+  },
+  "admitted": {
+    "permissions": [
+      "notes:read",
+      "metadata:read",
+      "storage",
+      "ui:commands",
+      "ui:panels",
+      "ui:navigation",
+      "ui:notices",
+      "notes:write"
+    ],
+    "networkHosts": []
+  }
+}
